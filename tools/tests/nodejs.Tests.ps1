@@ -1,6 +1,8 @@
 # Node.js release planning contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-nodejs-tests-absent.env')
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-nodejs-tests-absent.env')
+}
 
 Describe 'Node release planning' {
     BeforeEach {
@@ -17,10 +19,10 @@ Describe 'Node release planning' {
 
         $plan = Get-NodeReleasePlan -DistributionIndex $distributionIndex -CurrentVersion '22.5.0'
 
-        $plan.LatestCurrentVersion | Should Be '26.2.0'
-        $plan.LatestLTSVersion | Should Be '24.12.1'
-        $plan.LatestInMajor | Should Be '22.5.1'
-        $plan.UpdateKind | Should Be 'patch'
+        $plan.LatestCurrentVersion | Should -Be '26.2.0'
+        $plan.LatestLTSVersion | Should -Be '24.12.1'
+        $plan.LatestInMajor | Should -Be '22.5.1'
+        $plan.UpdateKind | Should -Be 'patch'
     }
 
     It 'classifies a newer minor in the installed major' {
@@ -31,7 +33,7 @@ Describe 'Node release planning' {
 
         $plan = Get-NodeReleasePlan -DistributionIndex $distributionIndex -CurrentVersion '22.5.0'
 
-        $plan.UpdateKind | Should Be 'minor'
+        $plan.UpdateKind | Should -Be 'minor'
     }
 
     It 'does not classify an older index entry in the installed major as an update' {
@@ -39,8 +41,8 @@ Describe 'Node release planning' {
 
         $plan = Get-NodeReleasePlan -DistributionIndex $distributionIndex -CurrentVersion '22.5.0'
 
-        $plan.LatestInMajor | Should Be '22.4.9'
-        $plan.UpdateKind | Should BeNullOrEmpty
+        $plan.LatestInMajor | Should -Be '22.4.9'
+        $plan.UpdateKind | Should -BeNullOrEmpty
     }
 }
 
@@ -58,8 +60,8 @@ Describe 'Node.js tool integration' {
         try {
             $messages = @(Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Test-Tool' 6>&1) -join "`n"
 
-            $results.Tools.NodeJS.Installed | Should Be 'unknown'
-            $messages | Should Match 'Could not parse NodeJS version'
+            $results.Tools.NodeJS.Installed | Should -Be 'unknown'
+            $messages | Should -Match 'Could not parse NodeJS version'
         } finally {
             Remove-Variable -Name NodeVersionOutput -Scope Script -ErrorAction SilentlyContinue
         }
@@ -73,7 +75,7 @@ Describe 'Node.js tool integration' {
 
         Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Test-Tool'
 
-        $results.Tools.NodeJS.Installed | Should Be 'v23.0.0-dev.20250101'
+        $results.Tools.NodeJS.Installed | Should -Be 'v23.0.0-dev.20250101'
     }
 
     It 'reports an unknown version in a selected-only check worker' {
@@ -95,12 +97,12 @@ Describe 'Node.js tool integration' {
                 [PSCustomObject]@{ Ids = @($script:ToolDefinitions.Keys); Results = $results }
             }).AddArgument($scriptPath).AddArgument($selectionFile)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids | Should Be 'nodejs'
-            $observed[0].Results.Tools.NodeJS.Installed | Should Be 'unknown'
-            $observed[0].Results.AvailableUpdates.Count | Should Be 0
-            $observed[0].Results.Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids | Should -Be 'nodejs'
+            $observed[0].Results.Tools.NodeJS.Installed | Should -Be 'unknown'
+            $observed[0].Results.AvailableUpdates.Count | Should -Be 0
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 
@@ -123,9 +125,9 @@ Describe 'Node.js tool integration' {
         }
         try {
             Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Test-Tool' -Arguments @{ Progress = '1/1' }
-            $results.Tools.NodeJS.LatestReleased | Should Be 'v22.1.1'
-            $results.AvailableUpdates.Count | Should Be $Actions
-            if ($Actions -gt 0) { $results.AvailableUpdates[0].Command | Should Match '\-\-version 22\.1\.1' }
+            $results.Tools.NodeJS.LatestReleased | Should -Be 'v22.1.1'
+            $results.AvailableUpdates.Count | Should -Be $Actions
+            if ($Actions -gt 0) { $results.AvailableUpdates[0].Command | Should -Match '\-\-version 22\.1\.1' }
         } finally { $toolsConfig.NodeJS.CooldownDays = 8 }
     }
 
@@ -149,12 +151,12 @@ Describe 'Node.js tool integration' {
 
             Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
 
-            $results.Tools['NodeJS'].Installed | Should Be 'v22.1.0'
-            $results.Tools['NodeJS'].Latest | Should Be 'v22.1.1'
-            $results.Updates -contains 'NodeJS (patch)' | Should Be $true
-            $results.AvailableUpdates.Count | Should Be 1
-            $results.AvailableUpdates[0].Command | Should Be $toolsConfig['NodeJS'].UpdateCommand
-            $results.Errors.Count | Should Be 0
+            $results.Tools['NodeJS'].Installed | Should -Be 'v22.1.0'
+            $results.Tools['NodeJS'].Latest | Should -Be 'v22.1.1'
+            $results.Updates -contains 'NodeJS (patch)' | Should -Be $true
+            $results.AvailableUpdates.Count | Should -Be 1
+            $results.AvailableUpdates[0].Command | Should -Be $toolsConfig['NodeJS'].UpdateCommand
+            $results.Errors.Count | Should -Be 0
         } finally {
             $results = $previousResults
         }
@@ -178,10 +180,10 @@ Describe 'Node.js tool integration' {
 
             Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
 
-            $results.Tools['NodeJS'].Installed | Should Be 'v22.1.0'
-            $results.Tools['NodeJS'].Latest | Should Be ''
-            $results.AvailableUpdates.Count | Should Be 0
-            $results.Errors.Count | Should Be 0
+            $results.Tools['NodeJS'].Installed | Should -Be 'v22.1.0'
+            $results.Tools['NodeJS'].Latest | Should -Be ''
+            $results.AvailableUpdates.Count | Should -Be 0
+            $results.Errors.Count | Should -Be 0
         } finally {
             $results = $previousResults
         }

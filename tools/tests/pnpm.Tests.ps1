@@ -1,5 +1,7 @@
 # pnpm update planning targets the active installation and preserves release eligibility.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+}
 
 Describe 'pnpm update planning' {
     $cases = @(
@@ -62,25 +64,25 @@ Describe 'pnpm update planning' {
                 [PSCustomObject]@{ Results = $results; Ids = @($script:ToolDefinitions.Keys) }
             }).AddArgument($scriptPath).AddArgument($selectionFile).AddArgument($Location).AddArgument($CheckOnly).AddArgument($Mature)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids.Count | Should Be 1
-            $observed[0].Ids[0] | Should Be 'pnpm'
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids.Count | Should -Be 1
+            $observed[0].Ids[0] | Should -Be 'pnpm'
             $result = $observed[0].Results
-            $result.Errors.Count | Should Be 0
-            $result.Tools['pnpm'].Installed | Should Be '12.0.0'
+            $result.Errors.Count | Should -Be 0
+            $result.Tools['pnpm'].Installed | Should -Be '12.0.0'
             if (-not $CheckOnly) {
-                $result.Tools['pnpm'].LatestReleased | Should Be '12.6.0'
-                if ($Mature) { $result.Tools['pnpm'].LatestCooldown | Should Be '12.1.0' }
-                else { $result.Tools['pnpm'].LatestCooldown | Should BeNullOrEmpty }
+                $result.Tools['pnpm'].LatestReleased | Should -Be '12.6.0'
+                if ($Mature) { $result.Tools['pnpm'].LatestCooldown | Should -Be '12.1.0' }
+                else { $result.Tools['pnpm'].LatestCooldown | Should -BeNullOrEmpty }
             }
             if ($ExpectedCommand) {
-                $result.AvailableUpdates.Count | Should Be 1
-                $result.Tools['pnpm'].Latest | Should Be '12.1.0'
-                $result.AvailableUpdates[0].Command | Should Be $ExpectedCommand
-                $result.AvailableUpdates[0].Executor | Should Be 'command'
+                $result.AvailableUpdates.Count | Should -Be 1
+                $result.Tools['pnpm'].Latest | Should -Be '12.1.0'
+                $result.AvailableUpdates[0].Command | Should -Be $ExpectedCommand
+                $result.AvailableUpdates[0].Executor | Should -Be 'command'
             } else {
-                $result.AvailableUpdates.Count | Should Be 0
+                $result.AvailableUpdates.Count | Should -Be 0
             }
         } finally {
             $session.Dispose()
@@ -90,11 +92,16 @@ Describe 'pnpm update planning' {
 }
 
 Describe 'pnpm version refresh' {
-    . $scriptPath -EnvFile (Join-Path $TestDrive 'empty.env')
-    Mock Get-GlobalNpmInstalledVersion { '10.1.0' }
-    Mock Get-GlobalNodePackageInventory { '{"dependencies":{}}' | ConvertFrom-Json }
-    Mock Test-CommandExists { $true }
-    Mock Get-CommandVersion { $script:mockPnpmVersion }
+    BeforeAll {
+        . $scriptPath -EnvFile (Join-Path $TestDrive 'empty.env')
+    }
+
+    BeforeEach {
+        Mock Get-GlobalNpmInstalledVersion { '10.1.0' }
+        Mock Get-GlobalNodePackageInventory { '{"dependencies":{}}' | ConvertFrom-Json }
+        Mock Test-CommandExists { $true }
+        Mock Get-CommandVersion { $script:mockPnpmVersion }
+    }
 
     It 'reports the active command instead of a newer shadowed global package' {
         $previousTools = $results.Tools.Clone()
@@ -102,12 +109,12 @@ Describe 'pnpm version refresh' {
         $script:mockPnpmVersion = '10.0.0'
 
         try {
-            Refresh-ToolVersion -ToolName 'pnpm' | Should Be $true
+            Refresh-ToolVersion -ToolName 'pnpm' | Should -Be $true
 
-            $results.Tools['pnpm'].Installed | Should Be '10.0.0'
-            $results.Tools['pnpm'].Latest | Should Be '10.1.0'
-            Assert-MockCalled Get-GlobalNpmInstalledVersion -Times 0 -Exactly -Scope It
-            Assert-MockCalled Get-CommandVersion -Times 1 -Exactly -Scope It
+            $results.Tools['pnpm'].Installed | Should -Be '10.0.0'
+            $results.Tools['pnpm'].Latest | Should -Be '10.1.0'
+            Should -Invoke -CommandName Get-GlobalNpmInstalledVersion -Times 0 -Exactly -Scope It
+            Should -Invoke -CommandName Get-CommandVersion -Times 1 -Exactly -Scope It
         } finally {
             $results.Tools = $previousTools
         }
@@ -119,10 +126,10 @@ Describe 'pnpm version refresh' {
         $script:mockPnpmVersion = '10.1.0'
 
         try {
-            Refresh-ToolVersion -ToolName 'pnpm' | Should Be $true
+            Refresh-ToolVersion -ToolName 'pnpm' | Should -Be $true
 
-            $results.Tools['pnpm'].Installed | Should Be '10.1.0'
-            Assert-MockCalled Get-CommandVersion -Times 1 -Exactly -Scope It -ParameterFilter { $Command -eq 'pnpm' }
+            $results.Tools['pnpm'].Installed | Should -Be '10.1.0'
+            Should -Invoke -CommandName Get-CommandVersion -Times 1 -Exactly -Scope It -ParameterFilter { $Command -eq 'pnpm' }
         } finally {
             $results.Tools = $previousTools
         }
@@ -136,10 +143,10 @@ Describe 'pnpm npm metadata fallback' {
         . $scriptPath -EnvFile $selectionFile
         function npm { }
         Mock npm { '{"2.0.0":"2020-01-01T00:00:00Z"}' }
-        $script:ToolDefinitions.ContainsKey('npm-global-packages') | Should Be $false
-        (Get-NpmVersionReleaseInfo -PackageName 'pnpm' -Version '2.0.0').Installable | Should Be $true
+        $script:ToolDefinitions.ContainsKey('npm-global-packages') | Should -Be $false
+        (Get-NpmVersionReleaseInfo -PackageName 'pnpm' -Version '2.0.0').Installable | Should -Be $true
         $worker = Get-ParallelCheckFunctionBlock
-        $worker | Should Match 'function Get-NpmVersionReleaseInfo'
-        $worker | Should Not Match 'function ConvertFrom-NcuGlobalOutput'
+        $worker | Should -Match 'function Get-NpmVersionReleaseInfo'
+        $worker | Should -Not -Match 'function ConvertFrom-NcuGlobalOutput'
     }
 }

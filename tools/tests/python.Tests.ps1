@@ -1,6 +1,8 @@
 # Python launcher worker, planning, and refresh contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-python-tests-absent.env')
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-python-tests-absent.env')
+}
 
 Describe 'Python selected-only worker' {
     It 'runs alone with CheckOnly=<CheckOnly>' -TestCases @(@{ CheckOnly = $false }, @{ CheckOnly = $true }) {
@@ -27,14 +29,14 @@ Describe 'Python selected-only worker' {
                 [PSCustomObject]@{ Ids = @($script:ToolDefinitions.Keys); Results = $results }
             }).AddArgument($scriptPath).AddArgument($selectionFile).AddArgument($CheckOnly)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids | Should Be 'python'
-            $observed[0].Results.Tools['Python 3.12'].Installed | Should Be '3.12.1'
-            $observed[0].Results.AvailableUpdates.Count | Should Be $(if ($CheckOnly) { 0 } else { 1 })
-            if (-not $CheckOnly) { $observed[0].Results.AvailableUpdates[0].Version | Should Be '3.12.2' }
-            $observed[0].Results.Tools['Python 3.12'].LatestReleased | Should BeNullOrEmpty
-            $observed[0].Results.Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids | Should -Be 'python'
+            $observed[0].Results.Tools['Python 3.12'].Installed | Should -Be '3.12.1'
+            $observed[0].Results.AvailableUpdates.Count | Should -Be $(if ($CheckOnly) { 0 } else { 1 })
+            if (-not $CheckOnly) { $observed[0].Results.AvailableUpdates[0].Version | Should -Be '3.12.2' }
+            $observed[0].Results.Tools['Python 3.12'].LatestReleased | Should -BeNullOrEmpty
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 
@@ -63,13 +65,13 @@ Describe 'Python selected-only worker' {
                 $results
             }).AddArgument($scriptPath).AddArgument($selectionFile)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Tools['Python 3.12'].LatestReleased | Should Be '3.12.2'
-            $observed[0].Tools['Python 3.12'].Installable | Should Be $false
-            $observed[0].AvailableUpdates.Count | Should Be 0
-            $observed[0].MaturityBlockedUpdates[0].Name | Should Be 'Python 3.12'
-            $observed[0].Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Tools['Python 3.12'].LatestReleased | Should -Be '3.12.2'
+            $observed[0].Tools['Python 3.12'].Installable | Should -Be $false
+            $observed[0].AvailableUpdates.Count | Should -Be 0
+            $observed[0].MaturityBlockedUpdates[0].Name | Should -Be 'Python 3.12'
+            $observed[0].Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 }
@@ -84,23 +86,23 @@ Describe 'Python launcher planning' {
             '-V:3.12-64 * C:\Python312\python.exe',
             'launcher heading'
         )
-        $versions.Count | Should Be 3
-        $versions[0].Channel | Should Be '3.15'
-        $versions[0].Version | Should Be '3.15.0'
-        $versions[0].IsDefault | Should Be $true
-        $versions[1].Channel | Should Be '3.13'
-        $versions[1].Version | Should Be '3.13.7'
-        $versions[1].IsDefault | Should Be $true
-        $versions[2].Version | Should Be '3.12-64'
+        $versions.Count | Should -Be 3
+        $versions[0].Channel | Should -Be '3.15'
+        $versions[0].Version | Should -Be '3.15.0'
+        $versions[0].IsDefault | Should -Be $true
+        $versions[1].Channel | Should -Be '3.13'
+        $versions[1].Version | Should -Be '3.13.7'
+        $versions[1].IsDefault | Should -Be $true
+        $versions[2].Version | Should -Be '3.12-64'
     }
 
     It 'normalizes legacy online rows and selects same-channel updates' {
         $installed = ConvertFrom-PythonLauncherList -OutputLines @('-V:3.12 * C:\Python312\python.exe')
         $available = ConvertFrom-PythonLauncherList -OutputLines @('-V:3.12-2', '-V:3.12-1') -Online
         $plan = Get-PythonLauncherUpdatePlan -InstalledVersions $installed -AvailableVersions $available
-        $available[0].Version | Should Be '3.12.2'
-        $plan.Updates.Count | Should Be 1
-        $plan.Updates[0].Latest | Should Be '3.12.2'
+        $available[0].Version | Should -Be '3.12.2'
+        $plan.Updates.Count | Should -Be 1
+        $plan.Updates[0].Latest | Should -Be '3.12.2'
     }
 
     It 'selects the newest available channel above the installed channels' {
@@ -112,9 +114,9 @@ Describe 'Python launcher planning' {
             '3.15[-64] Python 3.15.0'
         ) -Online
         $plan = Get-PythonLauncherUpdatePlan -InstalledVersions $installed -AvailableVersions $available
-        $plan.Updates[0].Latest | Should Be '3.12.9'
-        $plan.NewerChannel | Should Be '3.15'
-        $plan.LatestByChannel['3.15'] | Should Be '3.15.0'
+        $plan.Updates[0].Latest | Should -Be '3.12.9'
+        $plan.NewerChannel | Should -Be '3.15'
+        $plan.LatestByChannel['3.15'] | Should -Be '3.15.0'
     }
 
     It 'compares conventional release cycles with DedicatedChannelEnabled=<DedicatedChannelEnabled>' -TestCases @(
@@ -138,12 +140,12 @@ Describe 'Python launcher planning' {
         try {
             Get-PythonUpdateConventional -InstalledVersion '3.10.11' 6>$null
 
-            $results.Tools['Python 3.10'].Latest | Should Be '3.10.12'
-            $results.AvailableUpdates.Count | Should Be 1
-            $results.AvailableUpdates[0].Version | Should Be '3.10.12'
-            $results.Tools.ContainsKey('Python 3.15') | Should Be (-not $DedicatedChannelEnabled)
-            Assert-MockCalled Write-Warning $(if ($DedicatedChannelEnabled) { 0 } else { 1 }) -Scope It -ParameterFilter { $Text -match 'Newer Python major version available: 3\.15 ' }
-            Assert-MockCalled Write-Warning 0 -Scope It -ParameterFilter { $Text -match 'major version available: 3\.9 ' }
+            $results.Tools['Python 3.10'].Latest | Should -Be '3.10.12'
+            $results.AvailableUpdates.Count | Should -Be 1
+            $results.AvailableUpdates[0].Version | Should -Be '3.10.12'
+            $results.Tools.ContainsKey('Python 3.15') | Should -Be (-not $DedicatedChannelEnabled)
+            Should -Invoke -CommandName Write-Warning -Times $(if ($DedicatedChannelEnabled) { 0 } else { 1 }) -Scope It -ParameterFilter { $Text -match 'Newer Python major version available: 3\.15 ' }
+            Should -Invoke -CommandName Write-Warning -Times 0 -Scope It -ParameterFilter { $Text -match 'major version available: 3\.9 ' }
         } finally {
             $toolsConfig['Python 3.15'].Enabled = $previousEnabled
         }
@@ -183,14 +185,14 @@ Describe 'Python conventional release cooldown' {
         Get-PythonUpdateConventional -InstalledVersion '3.12.1' 6>$null
 
         $row = $results.Tools['Python 3.12']
-        $row.Latest | Should Be '3.12.2'
-        $row.LatestReleased | Should Be '3.12.2'
-        $row.LatestCooldown | Should Be $(if ($Eligible) { '3.12.2' } else { $null })
-        $row.Installable | Should Be $Eligible
-        $results.Updates.Count | Should Be $(if ($Eligible) { 1 } else { 0 })
-        $results.AvailableUpdates.Count | Should Be $(if ($Eligible) { 1 } else { 0 })
-        if ($Eligible) { $results.AvailableUpdates[0].Version | Should Be '3.12.2' }
-        else { $results.MaturityBlockedUpdates[0].Name | Should Be 'Python 3.12' }
+        $row.Latest | Should -Be '3.12.2'
+        $row.LatestReleased | Should -Be '3.12.2'
+        $row.LatestCooldown | Should -Be $(if ($Eligible) { '3.12.2' } else { $null })
+        $row.Installable | Should -Be $Eligible
+        $results.Updates.Count | Should -Be $(if ($Eligible) { 1 } else { 0 })
+        $results.AvailableUpdates.Count | Should -Be $(if ($Eligible) { 1 } else { 0 })
+        if ($Eligible) { $results.AvailableUpdates[0].Version | Should -Be '3.12.2' }
+        else { $results.MaturityBlockedUpdates[0].Name | Should -Be 'Python 3.12' }
     }
 
     It 'does not borrow a cycle initial-release date for an undated latest patch' {
@@ -203,10 +205,10 @@ Describe 'Python conventional release cooldown' {
 
         Get-PythonUpdateConventional -InstalledVersion '3.12.1' 6>$null
 
-        $results.Tools['Python 3.12'].Latest | Should Be '3.12.2'
-        $results.Tools['Python 3.12'].LatestReleased | Should BeNullOrEmpty
-        $results.AvailableUpdates.Count | Should Be 1
-        $results.MaturityBlockedUpdates.Count | Should Be 0
+        $results.Tools['Python 3.12'].Latest | Should -Be '3.12.2'
+        $results.Tools['Python 3.12'].LatestReleased | Should -BeNullOrEmpty
+        $results.AvailableUpdates.Count | Should -Be 1
+        $results.MaturityBlockedUpdates.Count | Should -Be 0
     }
 
     It 'keeps the installed channel date separate from a young newer-channel suggestion' {
@@ -223,12 +225,12 @@ Describe 'Python conventional release cooldown' {
 
         Get-PythonUpdateConventional -InstalledVersion '3.12.1' 6>$null
 
-        $results.Tools['Python 3.12'].LatestReleased | Should Be '3.12.2'
-        $results.Tools['Python 3.12'].Installable | Should Be $true
-        $results.Tools['Python 3.13'].LatestReleased | Should Be '3.13.0'
-        $results.Tools['Python 3.13'].Installable | Should Be $false
-        $results.AvailableUpdates.Count | Should Be 1
-        Assert-MockCalled Write-Warning 0 -Scope It -ParameterFilter { $Text -match 'Newer Python major version available' }
+        $results.Tools['Python 3.12'].LatestReleased | Should -Be '3.12.2'
+        $results.Tools['Python 3.12'].Installable | Should -Be $true
+        $results.Tools['Python 3.13'].LatestReleased | Should -Be '3.13.0'
+        $results.Tools['Python 3.13'].Installable | Should -Be $false
+        $results.AvailableUpdates.Count | Should -Be 1
+        Should -Invoke -CommandName Write-Warning -Times 0 -Scope It -ParameterFilter { $Text -match 'Newer Python major version available' }
     }
 
     It 'blocks an invalid supplied patch-release date' {
@@ -238,11 +240,11 @@ Describe 'Python conventional release cooldown' {
 
         Get-PythonUpdateConventional -InstalledVersion '3.12.1' 6>$null
 
-        $results.Tools['Python 3.12'].Installable | Should Be $false
-        $results.Tools['Python 3.12'].LatestCooldown | Should BeNullOrEmpty
-        $results.Updates.Count | Should Be 0
-        $results.AvailableUpdates.Count | Should Be 0
-        Assert-MockCalled Write-Warning 1 -Scope It -ParameterFilter { $Text -match 'Could not determine release age' }
+        $results.Tools['Python 3.12'].Installable | Should -Be $false
+        $results.Tools['Python 3.12'].LatestCooldown | Should -BeNullOrEmpty
+        $results.Updates.Count | Should -Be 0
+        $results.AvailableUpdates.Count | Should -Be 0
+        Should -Invoke -CommandName Write-Warning -Times 1 -Scope It -ParameterFilter { $Text -match 'Could not determine release age' }
     }
 
     It 'uses the same WinGet package candidate date without a separate API request' {
@@ -254,18 +256,21 @@ Describe 'Python conventional release cooldown' {
 
         Get-PythonUpdateConventional -InstalledVersion '3.12.1' 6>$null
 
-        $results.Tools['Python 3.12'].LatestReleased | Should Be '3.12.2'
-        $results.Tools['Python 3.12'].Installable | Should Be $false
-        $results.AvailableUpdates.Count | Should Be 0
-        Assert-MockCalled Get-WingetReleaseDate 1 -Scope It -ParameterFilter {
+        $results.Tools['Python 3.12'].LatestReleased | Should -Be '3.12.2'
+        $results.Tools['Python 3.12'].Installable | Should -Be $false
+        $results.AvailableUpdates.Count | Should -Be 0
+        Should -Invoke -CommandName Get-WingetReleaseDate -Times 1 -Scope It -ParameterFilter {
             $ToolName -eq 'Python 3.12' -and $PackageId -eq 'Python.Python.3.12' -and $Version -eq '3.12.2'
         }
-        Assert-MockCalled Invoke-SafeApiRequest 0 -Scope It
+        Should -Invoke -CommandName Invoke-SafeApiRequest -Times 0 -Scope It
     }
 }
 
 Describe 'Python version refresh' {
-    function py { }
+    BeforeAll {
+        function py { }
+    }
+
     BeforeEach {
         $results = New-ToolCheckResults
     }
@@ -277,9 +282,9 @@ Describe 'Python version refresh' {
             '3.15[-arm64] * Python 3.15.0 (ARM64)'
         }
         $results.Tools['Python 3.15'] = @{ ToolId = 'python'; Installed = '3.15.0rc3'; Latest = '3.15.0' }
-        Refresh-ToolVersion -ToolName 'Python 3.15' | Should Be $true
-        $results.Tools['Python 3.15'].Installed | Should Be '3.15.0'
-        $results.Tools['Python 3.15'].Latest | Should Be '3.15.0'
+        Refresh-ToolVersion -ToolName 'Python 3.15' | Should -Be $true
+        $results.Tools['Python 3.15'].Installed | Should -Be '3.15.0'
+        $results.Tools['Python 3.15'].Latest | Should -Be '3.15.0'
     }
 
     It 'refreshes only the requested channel and preserves release metadata' {
@@ -288,12 +293,12 @@ Describe 'Python version refresh' {
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9'; LatestCooldown = '3.12.9'; LatestReleased = '3.12.10' }
         $results.Tools['Python 3.13'] = @{ ToolId = 'python'; Installed = '3.13.1'; Latest = '3.13.2' }
 
-        Refresh-ToolVersion -ToolName 'Python 3.12' | Should Be $true
+        Refresh-ToolVersion -ToolName 'Python 3.12' | Should -Be $true
 
-        $results.Tools['Python 3.12'].Installed | Should Be '3.12.9'
-        $results.Tools['Python 3.12'].LatestCooldown | Should Be '3.12.9'
-        $results.Tools['Python 3.12'].LatestReleased | Should Be '3.12.10'
-        $results.Tools['Python 3.13'].Installed | Should Be '3.13.1'
+        $results.Tools['Python 3.12'].Installed | Should -Be '3.12.9'
+        $results.Tools['Python 3.12'].LatestCooldown | Should -Be '3.12.9'
+        $results.Tools['Python 3.12'].LatestReleased | Should -Be '3.12.10'
+        $results.Tools['Python 3.13'].Installed | Should -Be '3.13.1'
     }
 
     It 'queries the runtime patch version for a legacy launcher row' {
@@ -305,8 +310,8 @@ Describe 'Python version refresh' {
         }
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12-64'; Latest = '3.12.9' }
 
-        Refresh-ToolVersion -ToolName 'Python 3.12' | Should Be $true
-        $results.Tools['Python 3.12'].Installed | Should Be '3.12.9'
+        Refresh-ToolVersion -ToolName 'Python 3.12' | Should -Be $true
+        $results.Tools['Python 3.12'].Installed | Should -Be '3.12.9'
     }
 
     It 'refreshes a conventional <Command> installation without py' -TestCases @(
@@ -318,9 +323,9 @@ Describe 'Python version refresh' {
         Mock Get-CommandVersion { 'Python 3.12.9' }
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9' }
 
-        Refresh-ToolVersion -ToolName 'Python 3.12' | Should Be $true
-        $results.Tools['Python 3.12'].Installed | Should Be '3.12.9'
-        Assert-MockCalled Get-CommandVersion 1 -Scope It -ParameterFilter { $Command -eq $availableCommand -and $VersionFlag -eq '--version' }
+        Refresh-ToolVersion -ToolName 'Python 3.12' | Should -Be $true
+        $results.Tools['Python 3.12'].Installed | Should -Be '3.12.9'
+        Should -Invoke -CommandName Get-CommandVersion -Times 1 -Scope It -ParameterFilter { $Command -eq $availableCommand -and $VersionFlag -eq '--version' }
     }
 
     It 'rejects a missing, invalid, or wrong-channel conventional runtime' -TestCases @(
@@ -334,9 +339,9 @@ Describe 'Python version refresh' {
         Mock Write-Warning {}
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9' }
 
-        Refresh-ToolVersion -ToolName 'Python 3.12' | Should Be $false
-        $results.Tools['Python 3.12'].Installed | Should Be '3.12.8'
-        Assert-MockCalled Write-Warning 1 -Scope It
+        Refresh-ToolVersion -ToolName 'Python 3.12' | Should -Be $false
+        $results.Tools['Python 3.12'].Installed | Should -Be '3.12.8'
+        Should -Invoke -CommandName Write-Warning -Times 1 -Scope It
     }
 
     It 'renders the newly installed patch in the post-update summary table' {
@@ -347,14 +352,14 @@ Describe 'Python version refresh' {
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9' }
         $action = @{ Name = 'Python 3.12'; ToolId = 'python'; Type = 'py'; Command = 'synthetic'; Version = '3.12.9' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ ExitCode = 0; Output = '' } -Refresh | Should Be $true
+        Complete-UpdateExecution -Action $action -Execution @{ ExitCode = 0; Output = '' } -Refresh | Should -Be $true
         Show-ResultsTable
 
         $row = @($script:SummaryLines | ForEach-Object { $_ -replace '\x1b\[[0-9;]*m', '' } |
             Where-Object { $_ -match '^\s+Python 3\.12\s+' })
-        $row.Count | Should Be 1
-        $row[0] | Should Match 'Python 3\.12\s+3\.12\.9\s+'
-        $row[0] | Should Not Match '3\.12\.8'
+        $row.Count | Should -Be 1
+        $row[0] | Should -Match 'Python 3\.12\s+3\.12\.9\s+'
+        $row[0] | Should -Not -Match '3\.12\.8'
     }
 
     It 'reports a failed refresh for missing, invalid, or failed launcher inventory' -TestCases @(
@@ -368,9 +373,9 @@ Describe 'Python version refresh' {
         Mock Write-Warning {}
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9' }
 
-        Refresh-ToolVersion -ToolName 'Python 3.12' | Should Be $false
-        $results.Tools['Python 3.12'].Installed | Should Be '3.12.8'
-        Assert-MockCalled Write-Warning 1 -Scope It
+        Refresh-ToolVersion -ToolName 'Python 3.12' | Should -Be $false
+        $results.Tools['Python 3.12'].Installed | Should -Be '3.12.8'
+        Should -Invoke -CommandName Write-Warning -Times 1 -Scope It
     }
 
     It 'verifies a completed Python update against the refreshed installed version' -TestCases @(
@@ -385,8 +390,8 @@ Describe 'Python version refresh' {
         $results.Tools['Python 3.12'] = @{ ToolId = 'python'; Installed = '3.12.8'; Latest = '3.12.9' }
         $action = @{ Name = 'Python 3.12'; ToolId = 'python'; Type = 'py'; Command = 'synthetic'; Version = '3.12.9' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ ExitCode = 0; Output = '' } -Refresh | Should Be $Succeeded
-        $results.Tools['Python 3.12'].Installed | Should Be $Installed
-        $results.UpdateFailed.Count | Should Be $(if ($Succeeded) { 0 } else { 1 })
+        Complete-UpdateExecution -Action $action -Execution @{ ExitCode = 0; Output = '' } -Refresh | Should -Be $Succeeded
+        $results.Tools['Python 3.12'].Installed | Should -Be $Installed
+        $results.UpdateFailed.Count | Should -Be $(if ($Succeeded) { 0 } else { 1 })
     }
 }

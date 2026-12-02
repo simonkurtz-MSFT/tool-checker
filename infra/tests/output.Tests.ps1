@@ -1,9 +1,11 @@
 # Output contracts: definition-only loading, caller-scoped colors, read-only
 # rendering, and host-message capture in synthetic workers without external checks.
-$repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$scriptPath = Join-Path $repositoryPath 'tool-checker.ps1'
-$outputPath = Join-Path $repositoryPath 'infra/output.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "output-tests-$([guid]::NewGuid()).env")
+BeforeAll {
+    $repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $scriptPath = Join-Path $repositoryPath 'tool-checker.ps1'
+    $outputPath = Join-Path $repositoryPath 'infra/output.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "output-tests-$([guid]::NewGuid()).env")
+}
 
 Describe 'Output infrastructure' {
     It 'clears before normal startup but preserves the screen for version and dot-sourced use' {
@@ -30,11 +32,11 @@ Describe 'Output infrastructure' {
                 }
             }).AddArgument((Join-Path $appRoot 'tool-checker.ps1')).AddArgument($scriptPath).AddArgument((Join-Path $TestDrive 'absent.env'))
             $observed = @($session.Invoke())[0]
-            $observed.StartupError | Should Match 'Configuration infrastructure file not found'
-            $observed.AfterNormal | Should Be 1
-            $observed.Version | Should Be $script:ToolCheckerVersion
-            $observed.AfterVersion | Should Be 1
-            $observed.AfterDotSource | Should Be 1
+            $observed.StartupError | Should -Match 'Configuration infrastructure file not found'
+            $observed.AfterNormal | Should -Be 1
+            $observed.Version | Should -Be $script:ToolCheckerVersion
+            $observed.AfterVersion | Should -Be 1
+            $observed.AfterDotSource | Should -Be 1
         } finally {
             $session.Dispose()
         }
@@ -43,13 +45,13 @@ Describe 'Output infrastructure' {
     It 'contains only functions and loads each from the output file' {
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($outputPath, [ref]$null, [ref]$parseErrors)
-        $parseErrors.Count | Should Be 0
-        @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should Be 0
-        $ast.EndBlock.Statements.Count | Should Be 15
+        $parseErrors.Count | Should -Be 0
+        @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should -Be 0
+        $ast.EndBlock.Statements.Count | Should -Be 15
         foreach ($definition in $ast.EndBlock.Statements) {
-            (Get-Command $definition.Name).ScriptBlock.File | Should Be $outputPath
+            (Get-Command $definition.Name).ScriptBlock.File | Should -Be $outputPath
         }
-        @(& { . $outputPath } *>&1).Count | Should Be 0
+        @(& { . $outputPath } *>&1).Count | Should -Be 0
     }
 
     It 'initializes all colors only on request in the immediate caller scope' {
@@ -70,11 +72,11 @@ Describe 'Output infrastructure' {
                 [PSCustomObject]@{ Before = $before; After = $ColorGreen; Initialized = $initialized }
             }).AddArgument($outputPath)
             $observed = @($session.Invoke())[0]
-            $session.HadErrors | Should Be $false
-            $observed.Before | Should Be 'parent sentinel'
-            $observed.After | Should Be 'parent sentinel'
-            $observed.Initialized.Emitted | Should Be 0
-            ($observed.Initialized.Colors -join '|') | Should Be ("`e[0m|`e[32m|`e[33m|`e[31m|`e[36m|`e[34m|`e[38;5;208m")
+            $session.HadErrors | Should -Be $false
+            $observed.Before | Should -Be 'parent sentinel'
+            $observed.After | Should -Be 'parent sentinel'
+            $observed.Initialized.Emitted | Should -Be 0
+            ($observed.Initialized.Colors -join '|') | Should -Be ("`e[0m|`e[32m|`e[33m|`e[31m|`e[36m|`e[34m|`e[38;5;208m")
         } finally {
             $session.Dispose()
         }
@@ -95,10 +97,10 @@ Describe 'Output infrastructure' {
                 }
             }).AddArgument($scriptPath).AddArgument($selectionFile)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed[0].ToolFiles | Should Be 0
-            $observed[0].OutputFile | Should Be $outputPath
-            $observed[0].ColorGreen | Should Be "`e[32m"
+            $session.HadErrors | Should -Be $false
+            $observed[0].ToolFiles | Should -Be 0
+            $observed[0].OutputFile | Should -Be $outputPath
+            $observed[0].ColorGreen | Should -Be "`e[32m"
         } finally {
             $session.Dispose()
         }
@@ -114,15 +116,15 @@ Describe 'Output infrastructure' {
         Copy-Item (Join-Path (Split-Path $scriptPath) 'infra/configuration.ps1') -Destination $infraRoot
         $selectionFile = Join-Path $appRoot 'git.env'
         Set-Content -LiteralPath $selectionFile -Value 'TOOL_CHECKER_TOOLS=git'
-        { . (Join-Path $appRoot 'tool-checker.ps1') -EnvFile $selectionFile } | Should Throw 'Output infrastructure file not found'
+        { . (Join-Path $appRoot 'tool-checker.ps1') -EnvFile $selectionFile } | Should -Throw '*Output infrastructure file not found*'
     }
 
     It 'includes only worker-needed output helpers in the function block' {
         $functionBlock = Get-ParallelCheckFunctionBlock
         foreach ($name in @('Write-Header', 'Write-Success', 'Write-Warning', 'Write-Error')) {
-            $functionBlock | Should Match "function $name"
+            $functionBlock | Should -Match "function $name"
         }
-        $functionBlock | Should Not Match 'function Show-|function Get-ApplicationBannerLines|function Initialize-ConsoleColors|function Main'
+        $functionBlock | Should -Not -Match 'function Show-|function Get-ApplicationBannerLines|function Initialize-ConsoleColors|function Main'
     }
 
     It 'aligns discovery durations across short long and error descriptions without parentheses' {
@@ -138,19 +140,19 @@ Describe 'Output infrastructure' {
                 @(Invoke-ParallelChecks -Checks $checks -Total 19 -TimeoutSec 5 6>&1) -join "`n"
             }).AddArgument($scriptPath).AddArgument((Join-Path $TestDrive 'absent.env'))
             $rendered = @($session.Invoke()) -join "`n"
-            $session.HadErrors | Should Be $false
+            $session.HadErrors | Should -Be $false
         } finally {
             $session.Dispose()
         }
         $plain = $rendered -replace '\x1b\[[0-9;]*m', ''
         $rows = @($plain -split "`n" | Where-Object { $_ -match '\[\s*\d+/19\] Completed' })
-        $rows.Count | Should Be 2
-        ($rows -join "`n") | Should Match 'Completed: Git\s+\d+[.,]\d+s'
-        ($rows -join "`n") | Should Match 'Completed with errors: A deliberately long tool description \(preview\)\s+\d+[.,]\d+s'
+        $rows.Count | Should -Be 2
+        ($rows -join "`n") | Should -Match 'Completed: Git\s+\d+[.,]\d+s'
+        ($rows -join "`n") | Should -Match 'Completed with errors: A deliberately long tool description \(preview\)\s+\d+[.,]\d+s'
         foreach ($row in $rows) {
-            $row | Should Not Match '\(\d+[.,]\d+s\)'
+            $row | Should -Not -Match '\(\d+[.,]\d+s\)'
         }
-        @($rows | ForEach-Object { [regex]::Match($_, 's\s*$').Index } | Select-Object -Unique).Count | Should Be 1
+        @($rows | ForEach-Object { [regex]::Match($_, 's\s*$').Index } | Select-Object -Unique).Count | Should -Be 1
     }
 
     It 'captures all output helper messages in a real worker without error-stream records' {
@@ -166,13 +168,13 @@ Describe 'Output infrastructure' {
             }
         })
         $rendered = @(Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5 6>&1) -join "`n"
-        $results.Errors.Count | Should Be 0
-        $results.Tools['Synthetic output'].Installed | Should Be '1.0.0'
-        $rendered | Should Match '\[1/1\] Worker heading'
-        $rendered | Should Match 'Worker success'
-        $rendered | Should Match 'Worker warning'
-        $rendered | Should Match 'Worker error message'
-        $rendered | Should Match ([regex]::Escape("`e[32m") + '.*Worker success')
+        $results.Errors.Count | Should -Be 0
+        $results.Tools['Synthetic output'].Installed | Should -Be '1.0.0'
+        $rendered | Should -Match '\[1/1\] Worker heading'
+        $rendered | Should -Match 'Worker success'
+        $rendered | Should -Match 'Worker warning'
+        $rendered | Should -Match 'Worker error message'
+        $rendered | Should -Match ([regex]::Escape("`e[32m") + '.*Worker success')
     }
 }
 
@@ -188,7 +190,7 @@ Describe 'Output rendering' {
     It 'renders the application name and version banner' {
         Show-ApplicationBanner
 
-        ($script:OutputLines -join "`n") | Should Match 'Tool Checker V'
+        ($script:OutputLines -join "`n") | Should -Match 'Tool Checker V'
     }
 
     It 'renders startup state without performing checks' {
@@ -198,12 +200,12 @@ Describe 'Output rendering' {
         Mock Test-RegistryConfiguration { throw 'Rendering must not check registries' }
         Show-StartupInformation -IsElevated $true
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match 'Process elevated\s+: Yes'
-        $rendered | Should Match 'check-only mode'
-        $rendered | Should Match 'automatic update'
-        $rendered | Should Match "Selected tool count\s+: $($toolsConfig.Count)/$($catalogToolIds.Count)"
-        Assert-MockCalled Test-IsAdministrator 0 -Scope It
-        Assert-MockCalled Test-RegistryConfiguration 0 -Scope It
+        $rendered | Should -Match 'Process elevated\s+: Yes'
+        $rendered | Should -Match 'check-only mode'
+        $rendered | Should -Match 'automatic update'
+        $rendered | Should -Match "Selected tool count\s+: $($toolsConfig.Count)/$($catalogToolIds.Count)"
+        Should -Invoke -CommandName Test-IsAdministrator -Times 0 -Scope It
+        Should -Invoke -CommandName Test-RegistryConfiguration -Times 0 -Scope It
     }
 
     It 'aligns registry labels and renders existing resolution details' {
@@ -214,11 +216,11 @@ Describe 'Output rendering' {
         $script:NpmRegistryResolution = @{ Source = 'test'; Url = 'https://example.test'; Details = 'Synthetic fallback' }
         Show-RegistryMetadata
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match 'GHCP CLI metadata URL : https://example.test/copilot'
-        $rendered | Should Match 'Registry resolution detail: Synthetic fallback'
-        $rendered | Should Not Match 'Other CLI'
+        $rendered | Should -Match 'GHCP CLI metadata URL : https://example.test/copilot'
+        $rendered | Should -Match 'Registry resolution detail: Synthetic fallback'
+        $rendered | Should -Not -Match 'Other CLI'
         $rows = @($script:OutputLines | Where-Object { $_ -match '^  (npm registry|GHCP CLI)' })
-        @($rows | ForEach-Object { $_.IndexOf(':') } | Select-Object -Unique).Count | Should Be 1
+        @($rows | ForEach-Object { $_.IndexOf(':') } | Select-Object -Unique).Count | Should -Be 1
     }
 
     It 'preserves table colors for current unknown blocked and failed rows' {
@@ -233,11 +235,11 @@ Describe 'Output rendering' {
         $before = ConvertTo-Json $results -Depth 10 -Compress
         Show-ResultsTable
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match ([regex]::Escape($ColorGreen) + '  Current\s+1.0.0\s+1.0.0')
-        $rendered | Should Match ([regex]::Escape($ColorYellow) + '  Unknown\s+1.0.0\s+unknown')
-        $rendered | Should Match ([regex]::Escape($ColorOrange) + '  Blocked\s+1.0.0\s+-')
-        $rendered | Should Match ([regex]::Escape($ColorRed) + '  Failed')
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        $rendered | Should -Match ([regex]::Escape($ColorGreen) + '  Current\s+1.0.0\s+1.0.0')
+        $rendered | Should -Match ([regex]::Escape($ColorYellow) + '  Unknown\s+1.0.0\s+unknown')
+        $rendered | Should -Match ([regex]::Escape($ColorOrange) + '  Blocked\s+1.0.0\s+-')
+        $rendered | Should -Match ([regex]::Escape($ColorRed) + '  Failed')
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'renders exactly six columns and keeps newer released versions informational' {
@@ -251,13 +253,13 @@ Describe 'Output rendering' {
         Show-ResultsTable
         $rendered = $script:OutputLines -join "`n"
         $plain = $rendered -replace '\x1b\[[0-9;]*m', ''
-        $plain | Should Match 'Name\s+Installed\s+Latest Cooldown\s+Age\s+Cooldown\s+Latest Released'
-        $plain | Should Not Match 'Update / Install|Release Notes'
-        $plain | Should Match 'Current\s+1.1.0\s+1.1.0\s+-\s+-\s+1.2.0'
-        $plain | Should Match 'Unverified\s+1.0.0\s+-\s+-\s+-\s+1.2.0'
-        $rendered | Should Match ([regex]::Escape($ColorGreen) + '  Current')
-        $rendered | Should Match ([regex]::Escape($ColorYellow) + '  Ready')
-        $rendered | Should Match ([regex]::Escape($ColorReset) + '\s+1.2.0')
+        $plain | Should -Match 'Name\s+Installed\s+Latest Cooldown\s+Age\s+Cooldown\s+Latest Released'
+        $plain | Should -Not -Match 'Update / Install|Release Notes'
+        $plain | Should -Match 'Current\s+1.1.0\s+1.1.0\s+-\s+-\s+1.2.0'
+        $plain | Should -Match 'Unverified\s+1.0.0\s+-\s+-\s+-\s+1.2.0'
+        $rendered | Should -Match ([regex]::Escape($ColorGreen) + '  Current')
+        $rendered | Should -Match ([regex]::Escape($ColorYellow) + '  Ready')
+        $rendered | Should -Match ([regex]::Escape($ColorReset) + '\s+1.2.0')
     }
 
     It 'renders current releases without a safe candidate as <Color> for <Case>' -TestCases @(
@@ -278,12 +280,12 @@ Describe 'Output rendering' {
         Show-ResultsTable
         $row = $script:OutputLines | Where-Object { $_ -match ('  ' + [regex]::Escape($Name) + '\s') }
         $expectedColor = Get-Variable -Name "Color$Color" -ValueOnly
-        $row | Should Match ('^' + [regex]::Escape("$expectedColor  $Name") + '\s')
-        (($row -replace '\x1b\[[0-9;]*m', '').Trim() -split '\s{3,}').Count | Should Be 6
+        $row | Should -Match ('^' + [regex]::Escape("$expectedColor  $Name") + '\s')
+        (($row -replace '\x1b\[[0-9;]*m', '').Trim() -split '\s{3,}').Count | Should -Be 6
         if ($Color -ne 'Orange') {
-            ($script:OutputLines -join "`n") | Should Not Match 'Release eligibility|Cooldown pending|Release age unknown'
+            ($script:OutputLines -join "`n") | Should -Not -Match 'Release eligibility|Cooldown pending|Release age unknown'
         }
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'explains pending cooldown and unknown age separately without changing actions' {
@@ -305,13 +307,13 @@ Describe 'Output rendering' {
         $before = ConvertTo-Json $results -Depth 10 -Compress
         Show-ResultsTable
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match 'Release eligibility'
-        $rendered | Should Match 'Young: Cooldown pending \(release age: 2d\); this release requires 8 full days of cooldown\.'
-        $rendered | Should Match 'Unverified: Release age unknown; the release age could not be verified\.'
-        $rendered | Should Not Match 'Undated:'
-        $rendered | Should Match ([regex]::Escape($ColorYellow) + '  Undated')
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It
+        $rendered | Should -Match 'Release eligibility'
+        $rendered | Should -Match 'Young: Cooldown pending \(release age: 2d\); this release requires 8 full days of cooldown\.'
+        $rendered | Should -Match 'Unverified: Release age unknown; the release age could not be verified\.'
+        $rendered | Should -Not -Match 'Undated:'
+        $rendered | Should -Match ([regex]::Escape($ColorYellow) + '  Undated')
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It
     }
 
     It 'shows resolved cooldowns for owned rows with CheckOnly=<CheckOnly>' -TestCases @(
@@ -337,12 +339,12 @@ Describe 'Output rendering' {
         foreach ($name in $expected.Keys) {
             $row = ($script:OutputLines | Where-Object { $_ -match ('^.*  ' + [regex]::Escape($name) + '\s') }) -replace '\x1b\[[0-9;]*m', ''
             $cells = $row.Trim() -split '\s{3,}'
-            $cells.Count | Should Be 6
-            $cells[3] | Should Be '-'
-            $cells[4] | Should Be $expected[$name]
+            $cells.Count | Should -Be 6
+            $cells[3] | Should -Be '-'
+            $cells[4] | Should -Be $expected[$name]
         }
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
-        (ConvertTo-Json $toolsConfig -Depth 10 -Compress) | Should Be $beforeConfig
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
+        (ConvertTo-Json $toolsConfig -Depth 10 -Compress) | Should -Be $beforeConfig
     }
 
     It 'preserves candidate age display for <Case>' -TestCases @(
@@ -364,8 +366,8 @@ Describe 'Output rendering' {
         $before = ConvertTo-Json $results -Depth 10 -Compress
         Show-ResultsTable
         $row = ($script:OutputLines | Where-Object { $_ -match '  Example\s' }) -replace '\x1b\[[0-9;]*m', ''
-        ($row.Trim() -split '\s{2,}')[3] | Should Be $Expected
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        ($row.Trim() -split '\s{2,}')[3] | Should -Be $Expected
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'right-aligns ages and expands the column for large day counts' {
@@ -378,8 +380,8 @@ Describe 'Output rendering' {
         $header = $plain | Where-Object { $_ -match 'Name\s+Installed' }
         $short = $plain | Where-Object { $_ -match '  Short\s' }
         $long = $plain | Where-Object { $_ -match '  Long\s' }
-        $short.IndexOf('8d') + 2 | Should Be ($long.IndexOf('1000d') + 5)
-        $short.IndexOf('8d') + 2 | Should Be ($header.IndexOf('Age') + 3)
+        $short.IndexOf('8d') + 2 | Should -Be ($long.IndexOf('1000d') + 5)
+        $short.IndexOf('8d') + 2 | Should -Be ($header.IndexOf('Age') + 3)
     }
 
     It 'separates header divider and data columns with three spaces' {
@@ -389,9 +391,9 @@ Describe 'Output rendering' {
         $header = $plain | Where-Object { $_ -match 'Name\s+Installed' }
         $divider = $plain | Where-Object { $_ -match '^  -{7} ' }
         $row = $plain | Where-Object { $_ -match '^  Example ' }
-        $header | Should Be ('  ' + (@('Name'.PadRight(7), 'Installed', 'Latest Cooldown', 'Age', 'Cooldown', 'Latest Released') -join '   '))
-        $divider | Should Be ('  ' + (@(('-' * 7), ('-' * 9), ('-' * 15), ('-' * 3), ('-' * 8), ('-' * 15)) -join '   '))
-        $row | Should Be ('  ' + (@('Example', '1.0.0'.PadRight(9), '1.1.0'.PadRight(15), '8d'.PadLeft(3), '-'.PadLeft(8), '1.1.0') -join '   '))
+        $header | Should -Be ('  ' + (@('Name'.PadRight(7), 'Installed', 'Latest Cooldown', 'Age', 'Cooldown', 'Latest Released') -join '   '))
+        $divider | Should -Be ('  ' + (@(('-' * 7), ('-' * 9), ('-' * 15), ('-' * 3), ('-' * 8), ('-' * 15)) -join '   '))
+        $row | Should -Be ('  ' + (@('Example', '1.0.0'.PadRight(9), '1.1.0'.PadRight(15), '8d'.PadLeft(3), '-'.PadLeft(8), '1.1.0') -join '   '))
     }
 
     It 'colors Latest Released by its relation to Installed (<Installed>, <Released>)' -TestCases @(
@@ -410,8 +412,8 @@ Describe 'Output rendering' {
         $row = $script:OutputLines | Where-Object { $_ -match '  Example\s' }
         $expectedColor = if ($Older) { $ColorCyan } elseif ($Green) { $ColorGreen } else { '' }
         $expectedVersion = if ($Older) { "$Released*" } else { $Released }
-        $row | Should Match ([regex]::Escape("$ColorReset   $expectedColor$expectedVersion$ColorReset") + '$')
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        $row | Should -Match ([regex]::Escape("$ColorReset   $expectedColor$expectedVersion$ColorReset") + '$')
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'marks older latest cells independently for <Name> with installed <Installed>' -TestCases @(
@@ -428,15 +430,15 @@ Describe 'Output rendering' {
         Show-ResultsTable
         $row = $script:OutputLines | Where-Object { $_ -match ('  ' + [regex]::Escape($Name) + '\s') }
         $cells = (($row -replace '\x1b\[[0-9;]*m', '').Trim() -split '\s{3,}')
-        $cells[2] | Should Be $ExpectedCooldown
-        $cells[5] | Should Be $ExpectedReleased
+        $cells[2] | Should -Be $ExpectedCooldown
+        $cells[5] | Should -Be $ExpectedReleased
         foreach ($expected in @($ExpectedCooldown, $ExpectedReleased) | Where-Object { $_.EndsWith('*') }) {
-            $row | Should Match ([regex]::Escape("$ColorCyan$expected") + '\s*' + [regex]::Escape($ColorReset))
+            $row | Should -Match ([regex]::Escape("$ColorCyan$expected") + '\s*' + [regex]::Escape($ColorReset))
         }
         if (-not $ExpectedCooldown.EndsWith('*') -and -not $ExpectedReleased.EndsWith('*')) {
-            $row | Should Not Match '\*'
+            $row | Should -Not -Match '\*'
         }
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'includes older markers in column widths and explains them in the legend' {
@@ -448,12 +450,12 @@ Describe 'Output rendering' {
         $row = $plain | Where-Object { $_ -match '^  Example ' }
         $divider = $plain | Where-Object { $_ -match '^  -+ ' }
         $columns = [regex]::Matches($divider, '-+')
-        $columns[2].Length | Should Be ($version.Length + 1)
-        $columns[5].Length | Should Be ($version.Length + 1)
-        $row.LastIndexOf("$version*") | Should Be $header.IndexOf('Latest Released')
-        $row.Substring($columns[2].Index, $columns[2].Length + 3) | Should Be "$version*   "
+        $columns[2].Length | Should -Be ($version.Length + 1)
+        $columns[5].Length | Should -Be ($version.Length + 1)
+        $row.LastIndexOf("$version*") | Should -Be $header.IndexOf('Latest Released')
+        $row.Substring($columns[2].Index, $columns[2].Length + 3) | Should -Be "$version*   "
         Show-UpdateLegend
-        ($script:OutputLines -join "`n") | Should Match ([regex]::Escape("${ColorCyan}* Older than installed; informational only, no downgrade offered.$ColorReset"))
+        ($script:OutputLines -join "`n") | Should -Match ([regex]::Escape("${ColorCyan}* Older than installed; informational only, no downgrade offered.$ColorReset"))
     }
 
     It 'lists pinned commands and release links outside the table without executing anything' {
@@ -476,15 +478,15 @@ Describe 'Output rendering' {
         $before = ConvertTo-Json $results -Depth 10 -Compress
         Show-ToolDetails
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match 'Update / Install: npm install -g ready@1.1.0'
-        $rendered | Should Match 'Update / Install: install missing'
-        $rendered | Should Not Match 'No action available'
-        @($script:OutputLines | Where-Object { $_ -match '^\s+Update / Install:' }).Count | Should Be 2
-        $rendered | Should Match 'Release Notes: https://example.test/blocked'
-        $rendered | Should Not Match 'ready@1.2.0'
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
-        Assert-MockCalled Get-UpdateCommand 1 -Scope It -ParameterFilter { $ToolName -eq 'Ready' -and $Latest -eq '1.1.0' }
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It
+        $rendered | Should -Match 'Update / Install: npm install -g ready@1.1.0'
+        $rendered | Should -Match 'Update / Install: install missing'
+        $rendered | Should -Not -Match 'No action available'
+        @($script:OutputLines | Where-Object { $_ -match '^\s+Update / Install:' }).Count | Should -Be 2
+        $rendered | Should -Match 'Release Notes: https://example.test/blocked'
+        $rendered | Should -Not -Match 'ready@1.2.0'
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
+        Should -Invoke -CommandName Get-UpdateCommand -Times 1 -Scope It -ParameterFilter { $ToolName -eq 'Ready' -and $Latest -eq '1.1.0' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It
     }
 
     It 'renders duplicate package inventories and command paths without probing or mutating state' {
@@ -504,18 +506,18 @@ Describe 'Output rendering' {
 
         $rendered = $script:OutputLines -join "`n"
         $headingIndex = @($script:OutputLines | ForEach-Object { $_ -replace [regex]::Escape($ColorCyan), '' -replace [regex]::Escape($ColorReset), '' }).IndexOf('  Package installations (global inventories)')
-        $script:OutputLines[$headingIndex - 1] | Should Be ''
-        $script:OutputLines[$headingIndex + 1] | Should Be ''
-        $rendered | Should Match 'Example \[multiple installations\]'
-        $rendered | Should Match 'npm: @example/cli@2.0.0'
-        $rendered | Should Match 'pnpm: @example/cli@1.0.0'
-        $rendered | Should Match ([regex]::Escape('C:\npm\cli'))
-        $rendered | Should Match '/pnpm/cli'
-        $rendered | Should Not Match ([regex]::Escape('\\?\'))
-        $rendered | Should Match 'Recommended removal: pnpm remove --global @example/cli'
-        $rendered | Should Match ('\n\n    Command resolves to: ' + [regex]::Escape('C:\editor\cli.ps1') + '\n\n')
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
-        Assert-MockCalled Invoke-PackageManagerOperation 0 -Scope It
+        $script:OutputLines[$headingIndex - 1] | Should -Be ''
+        $script:OutputLines[$headingIndex + 1] | Should -Be ''
+        $rendered | Should -Match 'Example \[multiple installations\]'
+        $rendered | Should -Match 'npm: @example/cli@2.0.0'
+        $rendered | Should -Match 'pnpm: @example/cli@1.0.0'
+        $rendered | Should -Match ([regex]::Escape('C:\npm\cli'))
+        $rendered | Should -Match '/pnpm/cli'
+        $rendered | Should -Not -Match ([regex]::Escape('\\?\'))
+        $rendered | Should -Match 'Recommended removal: pnpm remove --global @example/cli'
+        $rendered | Should -Match ('\n\n    Command resolves to: ' + [regex]::Escape('C:\editor\cli.ps1') + '\n\n')
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
+        Should -Invoke -CommandName Invoke-PackageManagerOperation -Times 0 -Scope It
     }
 
     It 'omits unavailable, empty, and single-installation inventories' {
@@ -523,23 +525,23 @@ Describe 'Output rendering' {
         $results.Tools.Example = @{ ToolId = 'example'; Installed = '2.0.0'; Latest = '2.0.0' }
         $results.ToolState.example = @{ Installations = @(@{ PackageManager = 'pnpm'; Status = 'Unavailable' }) }
         Show-ResultsTable
-        ($script:OutputLines -join "`n") | Should Not Match 'Package installations'
+        ($script:OutputLines -join "`n") | Should -Not -Match 'Package installations'
 
         $results.ToolState.example.Installations = @()
         Show-ResultsTable
-        ($script:OutputLines -join "`n") | Should Not Match 'Package installations'
+        ($script:OutputLines -join "`n") | Should -Not -Match 'Package installations'
 
         $results.ToolState.example.Installations = @(@{ PackageManager = 'npm'; PackageName = '@example/cli'; Version = '2.0.0'; Status = 'Found' })
         Show-ResultsTable
-        ($script:OutputLines -join "`n") | Should Not Match 'Package installations'
+        ($script:OutputLines -join "`n") | Should -Not -Match 'Package installations'
     }
 
     It 'renders blank latest versions as a dash in check-only mode' {
         $SkipUpdate = $true
         $results.Tools = @{ Current = @{ Installed = '1.0.0'; Latest = '' } }
         Show-ResultsTable
-        ($script:OutputLines -join "`n") | Should Match 'Current\s+1.0.0\s+-'
-        ($script:OutputLines -join "`n") | Should Not Match 'unknown'
+        ($script:OutputLines -join "`n") | Should -Match 'Current\s+1.0.0\s+-'
+        ($script:OutputLines -join "`n") | Should -Not -Match 'unknown'
     }
 
     It 'renders summary categories from existing state and supplied available updates' {
@@ -550,15 +552,15 @@ Describe 'Output rendering' {
         $before = ConvertTo-Json $results -Depth 10 -Compress
         Show-ResultsSummary -AvailableUpdateNames @('Ready CLI')
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Match 'Not Installed \(1\)'
-        $rendered | Should Match 'Updates Available \(1\)'
-        $rendered | Should Match 'Updates Not Yet Available \(1\)'
-        $rendered | Should Match '⚠  Updates Available'
-        $rendered | Should Match '⚠  Updates Not Yet Available'
-        $rendered | Should Match '⚠  Errors'
-        $rendered | Should Match 'Blocked CLI : release is 2 days old; available at 8 days'
-        $rendered | Should Match 'Errors \(1\)'
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        $rendered | Should -Match 'Not Installed \(1\)'
+        $rendered | Should -Match 'Updates Available \(1\)'
+        $rendered | Should -Match 'Updates Not Yet Available \(1\)'
+        $rendered | Should -Match '⚠  Updates Available'
+        $rendered | Should -Match '⚠  Updates Not Yet Available'
+        $rendered | Should -Match '⚠  Errors'
+        $rendered | Should -Match 'Blocked CLI : release is 2 days old; available at 8 days'
+        $rendered | Should -Match 'Errors \(1\)'
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'pluralizes maturity ages and aligns summary colons to the table name column' {
@@ -577,18 +579,18 @@ Describe 'Output rendering' {
         Show-ResultsSummary -AvailableUpdateNames @()
 
         $rows = @($script:OutputLines | Where-Object { $_ -match '^  - (GitHub Copilot CLI|pnpm|One Day CLI)' })
-        $rows[0] | Should Be '  - GitHub Copilot CLI : release is 0 days old; available at 8 days'
-        $rows[1] | Should Be '  - pnpm               : release is 7 days old; available at 8 days'
-        $rows[2] | Should Be '  - One Day CLI        : release is 1 day old; available at 1 day'
-        @($rows | ForEach-Object { $_.IndexOf(':') } | Select-Object -Unique).Count | Should Be 1
+        $rows[0] | Should -Be '  - GitHub Copilot CLI : release is 0 days old; available at 8 days'
+        $rows[1] | Should -Be '  - pnpm               : release is 7 days old; available at 8 days'
+        $rows[2] | Should -Be '  - One Day CLI        : release is 1 day old; available at 1 day'
+        @($rows | ForEach-Object { $_.IndexOf(':') } | Select-Object -Unique).Count | Should -Be 1
     }
 
     It 'omits empty summary categories and preserves the check progress heading' {
         Show-ResultsSummary -AvailableUpdateNames @()
         Show-CheckProgressHeader -Total 3 -TimeoutSec 12
         $rendered = $script:OutputLines -join "`n"
-        $rendered | Should Not Match 'Not Installed|Updates Available|Updates Not Yet Available|Errors \('
-        $rendered | Should Match 'Running 3 checks in parallel \(12s timeout\)'
+        $rendered | Should -Not -Match 'Not Installed|Updates Available|Updates Not Yet Available|Errors \('
+        $rendered | Should -Match 'Running 3 checks in parallel \(12s timeout\)'
     }
 }
 
@@ -616,29 +618,29 @@ Describe 'No-action workflow output' {
         $results.Updates = @('pnpm')
         $results.MaturityBlockedUpdates = @(@{ Name = 'pnpm'; AgeDays = 7; RequiredAgeDays = 8 })
         Main
-        Assert-MockCalled Invoke-ActionMenu 1 -Scope It
-        Assert-MockCalled Invoke-ForceUpdates 0 -Scope It
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 1 -Scope It
+        Should -Invoke -CommandName Invoke-ForceUpdates -Times 0 -Scope It
     }
 
     It 'exits without a new prompt in check-only mode when no actions exist' {
         $SkipUpdate = $true
         Main
-        $script:OutputLines[0] | Should Be "`nNothing to do. Exiting.`n"
-        Assert-MockCalled Invoke-ActionMenu 0 -Scope It
+        $script:OutputLines[0] | Should -Be "`nNothing to do. Exiting.`n"
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 0 -Scope It
     }
 
     It 'prints the same exit message in Force mode when no actions exist' {
         $Force = $true
         Main
-        $script:OutputLines[0] | Should Be "`nNothing to do. Exiting.`n"
-        Assert-MockCalled Invoke-ForceUpdates 0 -Scope It
+        $script:OutputLines[0] | Should -Be "`nNothing to do. Exiting.`n"
+        Should -Invoke -CommandName Invoke-ForceUpdates -Times 0 -Scope It
     }
 
     It 'keeps the action menu when a registry repair is available without tool updates' {
         $results.AvailableUpdates = @(@{ Name = 'npm registry'; Type = 'registry'; RegistryKey = 'npm' })
         Main
-        ($script:OutputLines -join "`n") | Should Not Match 'Nothing to do'
-        Assert-MockCalled Invoke-ActionMenu 1 -Scope It
+        ($script:OutputLines -join "`n") | Should -Not -Match 'Nothing to do'
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 1 -Scope It
     }
 }
 
@@ -647,11 +649,11 @@ Describe 'Application banner' {
         foreach ($version in @('1.2.4', '10.123.4567-preview.89')) {
             $lines = @(Get-ApplicationBannerLines -Version $version)
 
-            $lines.Count | Should Be 3
-            $lines | ForEach-Object { $_ | Should Match '^  [^ ]' }
-            $lines[1] | Should Match "Tool Checker V$version"
-            $lines[0].Length | Should Be $lines[1].Length
-            $lines[1].Length | Should Be $lines[2].Length
+            $lines.Count | Should -Be 3
+            $lines | ForEach-Object { $_ | Should -Match '^  [^ ]' }
+            $lines[1] | Should -Match "Tool Checker V$version"
+            $lines[0].Length | Should -Be $lines[1].Length
+            $lines[1].Length | Should -Be $lines[2].Length
         }
     }
 }
@@ -668,7 +670,7 @@ Describe 'Update legend' {
     It 'is hidden when no updates are available' {
         Show-UpdateLegend
 
-        Assert-MockCalled Write-Host 0
+        Should -Invoke -CommandName Write-Host -Times 0
     }
 
     It 'is shown when an update is available' {
@@ -676,7 +678,7 @@ Describe 'Update legend' {
 
         Show-UpdateLegend
 
-        Assert-MockCalled Write-Host 10 -Exactly -Scope It
+        Should -Invoke -CommandName Write-Host -Times 10 -Exactly -Scope It
     }
 
     It 'groups the cooldown color key and notes with consistent indentation' {
@@ -697,13 +699,13 @@ Describe 'Update legend' {
             '  Latest Released is informational only.'
             '  "-" means no verified cooldown-safe version or not checked.'
         )
-        ($script:OutputLines -join "`n") | Should Be ($expected -join "`n")
-        (ConvertTo-Json $results -Depth 10 -Compress) | Should Be $before
+        ($script:OutputLines -join "`n") | Should -Be ($expected -join "`n")
+        (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 
     It 'explains informational releases even when the cooldown-safe version is already installed' {
         $results.Tools.Example = @{ Installed = '1.0.0'; LatestCooldown = '1.0.0'; LatestReleased = '1.1.0' }
         Show-UpdateLegend
-        Assert-MockCalled Write-Host 1 -ParameterFilter { $Object -like '*Latest Released is informational*' }
+        Should -Invoke -CommandName Write-Host -Times 1 -ParameterFilter { $Object -like '*Latest Released is informational*' }
     }
 }

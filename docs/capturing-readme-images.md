@@ -9,12 +9,13 @@ No browser or HTML mock terminal is involved.
 ## Prerequisites
 
 - PowerShell 7 on `PATH` as `pwsh.exe`.
-- Python with `venv` and pip.
+- Python 3.11 or later with `venv` and pip.
 - Windows Consolas and Segoe UI Symbol fonts.
 - Internet access and the development tools you want inventoried.
 
-The capture dependencies (`pywinpty`, `pyte`, and `Pillow`) are documentation-only;
-Tool Checker itself does not require Python or these packages.
+The capture dependencies, including pyte's `wcwidth` dependency, are pinned in
+[`capture-requirements.txt`](capture-requirements.txt) for reproducibility.
+They are documentation-only; Tool Checker itself does not require Python.
 
 ## Reproduce the captures
 
@@ -22,7 +23,7 @@ Run from the repository root in PowerShell:
 
 ```powershell
 python -m venv "$env:TEMP\tool-checker-capture-venv"
-& "$env:TEMP\tool-checker-capture-venv\Scripts\python.exe" -m pip install pywinpty pyte Pillow
+& "$env:TEMP\tool-checker-capture-venv\Scripts\python.exe" -m pip install -r ./docs/capture-requirements.txt
 & "$env:TEMP\tool-checker-capture-venv\Scripts\python.exe" ./docs/capture-readme.py
 ```
 

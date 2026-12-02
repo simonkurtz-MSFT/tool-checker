@@ -1,7 +1,9 @@
 # Action planning, dispatch, completion, and automatic-mode contracts. Commands are mocked
 # or synthetic; no real installs, updates, or registry repairs execute.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "actions-tests-$([guid]::NewGuid()).env")
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "actions-tests-$([guid]::NewGuid()).env")
+}
 
 Describe 'Action planning' {
     BeforeEach {
@@ -21,19 +23,19 @@ Describe 'Action planning' {
     It 'builds install and update actions in display order' {
         $actions = @(Get-AvailableActions)
 
-        $actions.Count | Should Be 3
-        $actions[0].Label | Should Be 'Install Missing CLI'
-        $actions[0].Command | Should Be 'install missing-cli'
-        $actions[1].Label | Should Be 'Update Example CLI (1.0.0 -> 1.1.0)'
-        $actions[2].Label | Should Be 'Align npm registry (old -> new)'
+        $actions.Count | Should -Be 3
+        $actions[0].Label | Should -Be 'Install Missing CLI'
+        $actions[0].Command | Should -Be 'install missing-cli'
+        $actions[1].Label | Should -Be 'Update Example CLI (1.0.0 -> 1.1.0)'
+        $actions[2].Label | Should -Be 'Align npm registry (old -> new)'
     }
 
     It 'returns only registry actions for approval-gated alignment' {
         $actions = @(Get-AvailableActions -RegistryOnly)
 
-        $actions.Count | Should Be 1
-        $actions[0].Type | Should Be 'registry'
-        $actions[0].RegistryKey | Should Be 'npm'
+        $actions.Count | Should -Be 1
+        $actions[0].Type | Should -Be 'registry'
+        $actions[0].RegistryKey | Should -Be 'npm'
     }
 
     It 'offers the older duplicate installation as an approval-gated cleanup action' {
@@ -48,9 +50,9 @@ Describe 'Action planning' {
         $actions = @(Get-AvailableActions -ApprovalOnly)
         $cleanup = @($actions | Where-Object Type -eq 'cleanup')
 
-        $cleanup.Count | Should Be 1
-        $cleanup[0].Command | Should Be 'pnpm remove --global @example/cli'
-        $cleanup[0].Label | Should Match 'recommended: remove version 1.0.0'
+        $cleanup.Count | Should -Be 1
+        $cleanup[0].Command | Should -Be 'pnpm remove --global @example/cli'
+        $cleanup[0].Label | Should -Match 'recommended: remove version 1.0.0'
         $toolsConfig.Remove('Example CLI')
     }
 
@@ -65,7 +67,7 @@ Describe 'Action planning' {
 
         $cleanup = @(Get-DuplicateInstallationActions)
 
-        $cleanup[0].Command | Should Be 'pnpm remove --global @example/cli'
+        $cleanup[0].Command | Should -Be 'pnpm remove --global @example/cli'
         $toolsConfig.Remove('Example CLI')
     }
 
@@ -78,10 +80,10 @@ Describe 'Action planning' {
             )
         }
 
-        @(Get-DuplicateInstallationActions)[0].Command | Should Be 'other erase example'
+        @(Get-DuplicateInstallationActions)[0].Command | Should -Be 'other erase example'
 
         $results.ToolState['example-cli'].Installations[1].Remove('RemoveCommand')
-        @(Get-DuplicateInstallationActions).Count | Should Be 0
+        @(Get-DuplicateInstallationActions).Count | Should -Be 0
         $results.ToolState.Remove('example-cli')
         $toolsConfig.Remove('Example CLI')
     }
@@ -103,9 +105,9 @@ Describe 'Read-only details menu' {
 
     It 'offers alphabetical details with no executable actions' {
         Invoke-ActionMenu
-        Assert-MockCalled Show-ToolDetails 1 -Scope It
-        Assert-MockCalled Read-ActionMenuResponse 2 -Scope It
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It
+        Should -Invoke -CommandName Show-ToolDetails -Times 1 -Scope It
+        Should -Invoke -CommandName Read-ActionMenuResponse -Times 2 -Scope It
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It
     }
 
     It 'separates Exit and details with exactly one blank line' {
@@ -115,10 +117,10 @@ Describe 'Read-only details menu' {
         $script:MenuResponses.Enqueue('0')
         Invoke-ActionMenu
         $exitIndex = $script:MenuLines.IndexOf('  [0] Exit')
-        $exitIndex | Should BeGreaterThan -1
-        $script:MenuLines[$exitIndex + 1] | Should Be ''
-        $script:MenuLines[$exitIndex + 2] | Should Be '  [D] Update / Install commands and Release Notes'
-        $script:MenuLines[$exitIndex + 3] | Should Be '  [R] Re-check'
+        $exitIndex | Should -BeGreaterThan -1
+        $script:MenuLines[$exitIndex + 1] | Should -Be ''
+        $script:MenuLines[$exitIndex + 2] | Should -Be '  [D] Update / Install commands and Release Notes'
+        $script:MenuLines[$exitIndex + 3] | Should -Be '  [R] Re-check'
     }
 
     It 're-checks tools and rebuilds actions from fresh results' {
@@ -134,9 +136,9 @@ Describe 'Read-only details menu' {
 
         Invoke-ActionMenu
 
-        Assert-MockCalled Invoke-CheckWorkflow 1 -Scope It -ParameterFilter { $ResetResults }
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Name -eq 'Fresh CLI' }
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It -ParameterFilter { $Action.Name -eq 'Old CLI' }
+        Should -Invoke -CommandName Invoke-CheckWorkflow -Times 1 -Scope It -ParameterFilter { $ResetResults }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Name -eq 'Fresh CLI' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It -ParameterFilter { $Action.Name -eq 'Old CLI' }
     }
 
     It 'recalculates numeric input choices after completed actions are removed' {
@@ -150,10 +152,10 @@ Describe 'Read-only details menu' {
         Invoke-ActionMenu
 
         foreach ($count in @(10, 9, 8)) {
-            Assert-MockCalled Read-ActionMenuResponse 1 -Scope It -ParameterFilter { $ActionCount -eq $count }
+            Should -Invoke -CommandName Read-ActionMenuResponse -Times 1 -Scope It -ParameterFilter { $ActionCount -eq $count }
         }
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Name -eq 'CLI 10' }
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Name -eq 'CLI 1' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Name -eq 'CLI 10' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Name -eq 'CLI 1' }
     }
 
     It 'preserves numeric actions and approval-only restrictions after viewing details' {
@@ -167,9 +169,9 @@ Describe 'Read-only details menu' {
         Mock Complete-RegistryExecution { $true }
         Mock Show-ResultsTable {}
         Invoke-ActionMenu -ApprovalOnly
-        Assert-MockCalled Show-ToolDetails 1 -Scope It
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Type -eq 'registry' }
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It -ParameterFilter { $Action.Type -eq 'direct' }
+        Should -Invoke -CommandName Show-ToolDetails -Times 1 -Scope It
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Type -eq 'registry' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It -ParameterFilter { $Action.Type -eq 'direct' }
     }
 
     It 'prints the tool name and exact command for an interactive <Kind> action' -TestCases @(
@@ -191,7 +193,7 @@ Describe 'Read-only details menu' {
         Mock Complete-UpdateExecution { $true }
         Mock Show-ResultsTable {}
         Invoke-ActionMenu
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter { $Object -eq "Executing Example CLI: example $Kind --version 1.1.0" }
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter { $Object -eq "Executing Example CLI: example $Kind --version 1.1.0" }
     }
 }
 
@@ -199,12 +201,12 @@ Describe 'Action menu input' {
     It 'shows only a concise selection prompt' {
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ActionCount 3 -ReadKey { [pscustomobject]@{ Character = [char]'0' } } | Should Be '0'
+        Read-ActionMenuResponse -ActionCount 3 -ReadKey { [pscustomobject]@{ Character = [char]'0' } } | Should -Be '0'
 
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter {
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter {
             $Object -eq 'Select option: ' -and $NoNewline
         }
-        Assert-MockCalled Write-Host 2 -Exactly -Scope It
+        Should -Invoke -CommandName Write-Host -Times 2 -Exactly -Scope It
     }
 
     It 'returns hotkeys immediately without reading Enter' -TestCases @(
@@ -218,9 +220,9 @@ Describe 'Action menu input' {
         $script:Keys.Enqueue([pscustomobject]@{ Character = [char]$Key })
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ReadKey { $script:Keys.Dequeue() } | Should Be $Expected
+        Read-ActionMenuResponse -ReadKey { $script:Keys.Dequeue() } | Should -Be $Expected
 
-        $script:Keys.Count | Should Be 0
+        $script:Keys.Count | Should -Be 0
     }
 
     It 'accepts a unique numeric option without Enter' -TestCases @(
@@ -238,8 +240,8 @@ Describe 'Action menu input' {
         }
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should Be $Expected
-        $script:Keys.Count | Should Be 0
+        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should -Be $Expected
+        $script:Keys.Count | Should -Be 0
     }
 
     It 'waits for Enter for ambiguous or invalid numbers' -TestCases @(
@@ -255,8 +257,8 @@ Describe 'Action menu input' {
         }
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should Be $Expected
-        $script:Keys.Count | Should Be 0
+        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should -Be $Expected
+        $script:Keys.Count | Should -Be 0
     }
 
     It 'retains comma-separated selections after an ambiguous prefix or a leading comma' -TestCases @(
@@ -270,8 +272,8 @@ Describe 'Action menu input' {
         }
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should Be $Expected
-        $script:Keys.Count | Should Be 0
+        Read-ActionMenuResponse -ActionCount $Count -ReadKey { $script:Keys.Dequeue() } | Should -Be $Expected
+        $script:Keys.Count | Should -Be 0
     }
 
     It 'supports editing a pending selection with Backspace' {
@@ -281,7 +283,7 @@ Describe 'Action menu input' {
         }
         Mock Write-Host {}
 
-        Read-ActionMenuResponse -ActionCount 10 -ReadKey { $script:Keys.Dequeue() } | Should Be '2'
+        Read-ActionMenuResponse -ActionCount 10 -ReadKey { $script:Keys.Dequeue() } | Should -Be '2'
     }
 }
 
@@ -293,23 +295,23 @@ Describe 'Unattended action metadata' {
             WindowsInstallUnattended = $false
         } }
         Mock Test-IsWindowsPlatform { $true }
-        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should Be $false
-        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'direct' }).Unattended | Should Be $true
+        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should -Be $false
+        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'direct' }).Unattended | Should -Be $true
         Mock Test-IsWindowsPlatform { $false }
-        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should Be $true
+        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should -Be $true
     }
 
     It 'defaults unknown operations to potentially interactive and preserves explicit action hints' {
         Mock Get-OwnedConfiguration { @{} }
-        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should Be $false
+        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'install' }).Unattended | Should -Be $false
         Mock Get-OwnedConfiguration { @{ UpdateUnattended = $true } }
-        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'direct'; Unattended = $false }).Unattended | Should Be $false
+        (Resolve-ActionMetadata @{ Name = 'Synthetic'; Type = 'direct'; Unattended = $false }).Unattended | Should -Be $false
     }
 
     It 'supports ordered plans produced by update checks' {
         Mock Get-OwnedConfiguration { @{ UpdateUnattended = $true } }
         $action = Resolve-ActionMetadata ([ordered]@{ Name = 'Synthetic'; Type = 'direct' })
-        $action.Unattended | Should Be $true
+        $action.Unattended | Should -Be $true
     }
 }
 
@@ -352,21 +354,21 @@ Describe 'Sequential bulk actions' {
     It 'finishes each operation before starting the next, with unattended actions first and stable ordering' {
         Invoke-ActionMenu
 
-        ($script:BulkEvents -join ',') | Should Be (
+        ($script:BulkEvents -join ',') | Should -Be (
             'start:Unattended update,complete:Unattended update,' +
             'start:Unattended install,complete:Unattended install,' +
             'start:Interactive install,complete:Interactive install,' +
             'start:Unknown update,complete:Unknown update'
         )
-        Assert-MockCalled Invoke-ActionCommand 4 -Scope It
-        Assert-MockCalled Invoke-ParallelUpdates 0 -Scope It
-        Assert-MockCalled Complete-UpdateExecution 2 -Scope It -ParameterFilter { $Refresh }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 4 -Scope It
+        Should -Invoke -CommandName Invoke-ParallelUpdates -Times 0 -Scope It
+        Should -Invoke -CommandName Complete-UpdateExecution -Times 2 -Scope It -ParameterFilter { $Refresh }
     }
 
     It 'numbers runnable actions in execution order with the operation, tool name, and command' {
         Invoke-ActionMenu
 
-        ($script:BulkMessages -match '^\d+/\d+: ' -join ',') | Should Be (
+        ($script:BulkMessages -match '^\d+/\d+: ' -join ',') | Should -Be (
             '1/4: Updating Unattended update: synthetic,' +
             '2/4: Installing Unattended install: synthetic,' +
             '3/4: Installing Interactive install: synthetic,' +
@@ -382,9 +384,9 @@ Describe 'Sequential bulk actions' {
         Invoke-ActionMenu
 
         $progress = @($script:BulkMessages -match '^\d+/\d+: ')
-        $progress.Count | Should Be 6
-        $progress[4] | Should Be '1/2: Updating Unattended update: synthetic'
-        $progress[5] | Should Be '2/2: Updating Unknown update: synthetic'
+        $progress.Count | Should -Be 6
+        $progress[4] | Should -Be '1/2: Updating Unattended update: synthetic'
+        $progress[5] | Should -Be '2/2: Updating Unknown update: synthetic'
     }
 
     It 'offers all only when at least two runnable install or update actions remain' -TestCases @(
@@ -400,7 +402,7 @@ Describe 'Sequential bulk actions' {
         $script:BulkResponses.Enqueue('0')
         Invoke-ActionMenu
         $expected = if ($Count -gt 1) { 1 } else { 0 }
-        Assert-MockCalled Write-Host $expected -Scope It -ParameterFilter { $Object -eq '  [A] Install / Update all (sequential, unattended first)' }
+        Should -Invoke -CommandName Write-Host -Times $expected -Scope It -ParameterFilter { $Object -eq '  [A] Install / Update all (sequential, unattended first)' }
     }
 
     It 'keeps failed actions retryable without rerunning successful actions' {
@@ -408,9 +410,9 @@ Describe 'Sequential bulk actions' {
         $script:BulkResponses.Clear()
         foreach ($response in @('A', '1', '0')) { $script:BulkResponses.Enqueue($response) }
         Invoke-ActionMenu
-        Assert-MockCalled Invoke-ActionCommand 2 -Scope It -ParameterFilter { $Action.Name -eq 'Unattended update' }
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Name -eq 'Unattended install' }
-        Assert-MockCalled Invoke-ActionCommand 1 -Scope It -ParameterFilter { $Action.Name -eq 'Unknown update' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 2 -Scope It -ParameterFilter { $Action.Name -eq 'Unattended update' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Name -eq 'Unattended install' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -Scope It -ParameterFilter { $Action.Name -eq 'Unknown update' }
     }
 
     It 'continues after an executor exception and reports the failure' {
@@ -419,26 +421,26 @@ Describe 'Sequential bulk actions' {
             @{ ExitCode = 0 }
         }
         Invoke-ActionMenu
-        ($results.UpdateFailed -contains 'Unattended update') | Should Be $true
-        $results.Errors[0] | Should Match 'synthetic failure'
-        Assert-MockCalled Invoke-ActionCommand 4 -Scope It
-        ($script:BulkMessages -match '^\d+/\d+: ').Count | Should Be 4
-        ($script:BulkMessages -contains '4/4: Updating Unknown update: synthetic') | Should Be $true
+        ($results.UpdateFailed -contains 'Unattended update') | Should -Be $true
+        $results.Errors[0] | Should -Match 'synthetic failure'
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 4 -Scope It
+        ($script:BulkMessages -match '^\d+/\d+: ').Count | Should -Be 4
+        ($script:BulkMessages -contains '4/4: Updating Unknown update: synthetic') | Should -Be $true
     }
 
     It 'preserves explicitly selected numeric order' {
         $script:BulkResponses.Clear()
         foreach ($response in @('1,3', '0')) { $script:BulkResponses.Enqueue($response) }
         Invoke-ActionMenu
-        ($script:BulkEvents -join ',') | Should Be 'start:Interactive install,complete:Interactive install,start:Unattended install,complete:Unattended install'
-        ($script:BulkMessages -match '^\d+/\d+: ').Count | Should Be 0
+        ($script:BulkEvents -join ',') | Should -Be 'start:Interactive install,complete:Interactive install,start:Unattended install,complete:Unattended install'
+        ($script:BulkMessages -match '^\d+/\d+: ').Count | Should -Be 0
     }
 
     It 'does not enable bulk approval of registry alignment or cleanup' {
         $script:BulkActions = @($script:BulkActions | Where-Object { $_.Type -in @('registry', 'cleanup') })
         Invoke-ActionMenu -ApprovalOnly
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It
-        Assert-MockCalled Write-Host 0 -Scope It -ParameterFilter { $Object -eq '  [A] Install / Update all (sequential, unattended first)' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It
+        Should -Invoke -CommandName Write-Host -Times 0 -Scope It -ParameterFilter { $Object -eq '  [A] Install / Update all (sequential, unattended first)' }
     }
 }
 
@@ -477,18 +479,18 @@ Describe 'Unattended actions' {
     It 'runs safe installs and updates once in order, preserving completion and verification' {
         Invoke-UnattendedActions
 
-        ($script:UnattendedEvents -join ',') | Should Be 'Safe install,Safe update'
-        $results.Tools['Safe install'].Installed | Should Be '2.0.0'
-        $results.Tools['Safe update'].Installed | Should Be '2.0.0'
-        $results.Errors.Count | Should Be 0
-        Assert-MockCalled Refresh-ToolVersion 2 -Exactly -Scope It
-        Assert-MockCalled Get-AvailableActions 1 -Exactly -Scope It
-        Assert-MockCalled Invoke-ActionMenu 0 -Scope It
-        Assert-MockCalled Invoke-ParallelUpdates 0 -Scope It
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter {
+        ($script:UnattendedEvents -join ',') | Should -Be 'Safe install,Safe update'
+        $results.Tools['Safe install'].Installed | Should -Be '2.0.0'
+        $results.Tools['Safe update'].Installed | Should -Be '2.0.0'
+        $results.Errors.Count | Should -Be 0
+        Should -Invoke -CommandName Refresh-ToolVersion -Times 2 -Exactly -Scope It
+        Should -Invoke -CommandName Get-AvailableActions -Times 1 -Exactly -Scope It
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 0 -Scope It
+        Should -Invoke -CommandName Invoke-ParallelUpdates -Times 0 -Scope It
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter {
             $Object -eq '1/2: Installing Safe install: synthetic install'
         }
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter {
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter {
             $Object -eq '2/2: Updating Safe update: synthetic update'
         }
     }
@@ -498,13 +500,13 @@ Describe 'Unattended actions' {
         Invoke-UnattendedActions
 
         foreach ($name in @('Interactive', 'Unknown')) {
-            Assert-MockCalled Write-Warning 1 -Scope It -ParameterFilter { $Text -eq "Skipped ${name}: may require interaction." }
+            Should -Invoke -CommandName Write-Warning -Times 1 -Scope It -ParameterFilter { $Text -eq "Skipped ${name}: may require interaction." }
         }
         foreach ($name in @('Registry', 'Cleanup')) {
-            Assert-MockCalled Write-Warning 1 -Scope It -ParameterFilter { $Text -eq "Skipped ${name}: requires explicit approval." }
+            Should -Invoke -CommandName Write-Warning -Times 1 -Scope It -ParameterFilter { $Text -eq "Skipped ${name}: requires explicit approval." }
         }
-        Assert-MockCalled Write-Warning 1 -Scope It -ParameterFilter { $Text -like 'Skipped Unsupported: no command configured for *' }
-        Assert-MockCalled Invoke-ActionCommand 2 -Exactly -Scope It
+        Should -Invoke -CommandName Write-Warning -Times 1 -Scope It -ParameterFilter { $Text -like 'Skipped Unsupported: no command configured for *' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 2 -Exactly -Scope It
     }
 
     It 'does not retry a failed <Kind> and still attempts the other safe action' -TestCases @(
@@ -522,11 +524,11 @@ Describe 'Unattended actions' {
 
         Invoke-UnattendedActions
 
-        $script:UnattendedEvents.Count | Should Be 2
-        $script:UnattendedEvents[0] | Should Be $FailedName
-        @($script:UnattendedEvents | Where-Object { $_ -eq $FailedName }).Count | Should Be 1
-        $results.Errors.Count | Should Be 1
-        $results.Errors[0] | Should Match 'Exit code: 7'
+        $script:UnattendedEvents.Count | Should -Be 2
+        $script:UnattendedEvents[0] | Should -Be $FailedName
+        @($script:UnattendedEvents | Where-Object { $_ -eq $FailedName }).Count | Should -Be 1
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Match 'Exit code: 7'
     }
 
     It 'records an executor exception and continues without retrying or prompting' {
@@ -538,9 +540,9 @@ Describe 'Unattended actions' {
 
         Invoke-UnattendedActions
 
-        ($script:UnattendedEvents -join ',') | Should Be 'Safe install,Safe update'
-        $results.UpdateFailed[0] | Should Be 'Safe install'
-        $results.Errors[0] | Should Match 'synthetic installer failure'
+        ($script:UnattendedEvents -join ',') | Should -Be 'Safe install,Safe update'
+        $results.UpdateFailed[0] | Should -Be 'Safe install'
+        $results.Errors[0] | Should -Match 'synthetic installer failure'
     }
 
     It 'returns without a menu when every action is ineligible' {
@@ -548,9 +550,9 @@ Describe 'Unattended actions' {
 
         Invoke-UnattendedActions
 
-        Assert-MockCalled Invoke-ActionCommand 0 -Scope It
-        Assert-MockCalled Show-ResultsTable 0 -Scope It
-        Assert-MockCalled Invoke-ActionMenu 0 -Scope It
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 0 -Scope It
+        Should -Invoke -CommandName Show-ResultsTable -Times 0 -Scope It
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 0 -Scope It
     }
 
     It 'routes Main directly to one unattended pass even when checks recorded errors' {
@@ -564,10 +566,10 @@ Describe 'Unattended actions' {
 
         Main
 
-        Assert-MockCalled Invoke-CheckWorkflow 1 -Exactly -Scope It
-        Assert-MockCalled Get-AvailableActions 1 -Exactly -Scope It
-        ($script:UnattendedEvents -join ',') | Should Be 'Safe install,Safe update'
-        Assert-MockCalled Invoke-ActionMenu 0 -Scope It
+        Should -Invoke -CommandName Invoke-CheckWorkflow -Times 1 -Exactly -Scope It
+        Should -Invoke -CommandName Get-AvailableActions -Times 1 -Exactly -Scope It
+        ($script:UnattendedEvents -join ',') | Should -Be 'Safe install,Safe update'
+        Should -Invoke -CommandName Invoke-ActionMenu -Times 0 -Scope It
     }
 }
 
@@ -586,8 +588,8 @@ Describe 'Post-install inventory' {
                 $Command -eq 'example' -and $env:Path -match '(?i);C:\\new-tools$'
             }
 
-            Add-InstalledCommandPath -Command 'example' -Paths @('c:\tools;C:\unrelated;C:\new-tools;C:\later') | Should Be $true
-            $env:Path | Should Be 'C:\existing;C:\TOOLS\;C:\new-tools'
+            Add-InstalledCommandPath -Command 'example' -Paths @('c:\tools;C:\unrelated;C:\new-tools;C:\later') | Should -Be $true
+            $env:Path | Should -Be 'C:\existing;C:\TOOLS\;C:\new-tools'
         } finally {
             $env:Path = $originalPath
         }
@@ -599,8 +601,8 @@ Describe 'Post-install inventory' {
             $env:Path = 'C:\existing'
             function Test-CommandExists { $false }
 
-            Add-InstalledCommandPath -Command 'example' -Paths @('C:\unrelated;C:\another') | Should Be $false
-            $env:Path | Should Be 'C:\existing'
+            Add-InstalledCommandPath -Command 'example' -Paths @('C:\unrelated;C:\another') | Should -Be $false
+            $env:Path | Should -Be 'C:\existing'
         } finally {
             $env:Path = $originalPath
         }
@@ -612,8 +614,8 @@ Describe 'Post-install inventory' {
             $env:Path = 'C:\existing'
             function Test-CommandExists { throw 'synthetic discovery failure' }
 
-            { Add-InstalledCommandPath -Command 'example' -Paths @('C:\new-tools') } | Should Throw 'synthetic discovery failure'
-            $env:Path | Should Be 'C:\existing'
+            { Add-InstalledCommandPath -Command 'example' -Paths @('C:\new-tools') } | Should -Throw '*synthetic discovery failure*'
+            $env:Path | Should -Be 'C:\existing'
         } finally {
             $env:Path = $originalPath
         }
@@ -636,11 +638,11 @@ Describe 'Post-install inventory' {
 
         $rendered = @(Invoke-ActionMenu 6>&1) -join "`n"
 
-        $rendered | Should Match 'Dapr CLI\s+1\.19\.1'
-        $rendered | Should Match 'To use Dapr CLI in other terminals, you may need to update PATH or restart your terminal'
-        $results.Tools['Dapr CLI'].Installed | Should Be '1.19.1'
-        $results.Tools['Dapr CLI'].ToolId | Should Be 'dapr-cli'
-        $results.NotInstalled.Count | Should Be 0
+        $rendered | Should -Match 'Dapr CLI\s+1\.19\.1'
+        $rendered | Should -Match 'To use Dapr CLI in other terminals, you may need to update PATH or restart your terminal'
+        $results.Tools['Dapr CLI'].Installed | Should -Be '1.19.1'
+        $results.Tools['Dapr CLI'].ToolId | Should -Be 'dapr-cli'
+        $results.NotInstalled.Count | Should -Be 0
     }
 
     It 'reports restart guidance when a configured installer cannot yet be verified' {
@@ -652,9 +654,9 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-        $messages | Should Match 'Command could not be verified yet for Dapr CLI.*check PATH or restart your terminal'
-        @($messages -split "`n" | Where-Object { $_ -match 'restart' }).Count | Should Be 1
-        $results.Tools['Dapr CLI'].Installed | Should Be 'unknown'
+        $messages | Should -Match 'Command could not be verified yet for Dapr CLI.*check PATH or restart your terminal'
+        @($messages -split "`n" | Where-Object { $_ -match 'restart' }).Count | Should -Be 1
+        $results.Tools['Dapr CLI'].Installed | Should -Be 'unknown'
     }
 
     It 'uses the cross-platform restart hint after a Linux install' {
@@ -666,7 +668,7 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-        $messages | Should Match 'To use Deno in other terminals, you may need to update PATH or restart your terminal'
+        $messages | Should -Match 'To use Deno in other terminals, you may need to update PATH or restart your terminal'
     }
 
     It 'does not show the Windows-only restart hint after a verified Linux install' {
@@ -678,7 +680,7 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-        $messages | Should Not Match 'restart your terminal'
+        $messages | Should -Not -Match 'restart your terminal'
     }
 
     It 'honors an explicit false Windows restart override' {
@@ -695,7 +697,7 @@ Describe 'Post-install inventory' {
 
             $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-            $messages | Should Not Match 'restart your terminal'
+            $messages | Should -Not -Match 'restart your terminal'
         } finally {
             $toolsConfig['Dapr CLI'] = $originalConfig
         }
@@ -710,10 +712,10 @@ Describe 'Post-install inventory' {
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
         $rendered = @(Show-ResultsTable 6>&1) -join "`n"
 
-        $messages | Should Match 'Command could not be verified yet for Dapr CLI'
-        $results.Tools['Dapr CLI'].Installed | Should Be 'unknown'
-        $rendered | Should Match 'Dapr CLI\s+unknown'
-        $results.NotInstalled.Count | Should Be 0
+        $messages | Should -Match 'Command could not be verified yet for Dapr CLI'
+        $results.Tools['Dapr CLI'].Installed | Should -Be 'unknown'
+        $rendered | Should -Match 'Dapr CLI\s+unknown'
+        $results.NotInstalled.Count | Should -Be 0
     }
 
     It 'warns and keeps the version unknown when the command output cannot be parsed' {
@@ -724,8 +726,8 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-        $messages | Should Match 'Installed version could not be determined for Dapr CLI'
-        $results.Tools['Dapr CLI'].Installed | Should Be 'unknown'
+        $messages | Should -Match 'Installed version could not be determined for Dapr CLI'
+        $results.Tools['Dapr CLI'].Installed | Should -Be 'unknown'
     }
 
     It 'reports an unknown Node.js version after installation when the command fails' {
@@ -736,8 +738,8 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } 6>&1) -join "`n"
 
-        $messages | Should Match 'Installed version could not be determined for NodeJS'
-        $results.Tools.NodeJS.Installed | Should Be 'unknown'
+        $messages | Should -Match 'Installed version could not be determined for NodeJS'
+        $results.Tools.NodeJS.Installed | Should -Be 'unknown'
     }
 
     It 'does not create an installed row after a failed and unverified install' {
@@ -747,11 +749,11 @@ Describe 'Post-install inventory' {
 
         $messages = @(Complete-InstallExecution -Action $action -Execution @{ ExitCode = 1 } 6>&1)
 
-        $messages[-1] | Should Be $false
-        ($messages -join "`n") | Should Not Match 'restart your terminal'
-        $results.Tools.ContainsKey('Dapr CLI') | Should Be $false
-        $results.NotInstalled.Count | Should Be 1
-        $results.Errors.Count | Should Be 1
+        $messages[-1] | Should -Be $false
+        ($messages -join "`n") | Should -Not -Match 'restart your terminal'
+        $results.Tools.ContainsKey('Dapr CLI') | Should -Be $false
+        $results.NotInstalled.Count | Should -Be 1
+        $results.Errors.Count | Should -Be 1
     }
 
     It 'uses the custom package inventory rather than the runtime version after installation' {
@@ -762,11 +764,11 @@ Describe 'Post-install inventory' {
         function Get-CommandVersion { throw 'The Python runtime is not the install-manager package' }
         $action = @{ Name = 'Python Install Manager (py)'; ToolId = 'python-install-manager'; Command = 'synthetic install'; Type = 'install' }
 
-        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should Be $true
+        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should -Be $true
 
-        $results.Tools['Python Install Manager (py)'].Installed | Should Be '26.4.240.0'
-        $SkipUpdate | Should Be $false
-        $results.AvailableUpdates.Count | Should Be 0
+        $results.Tools['Python Install Manager (py)'].Installed | Should -Be '26.4.240.0'
+        $SkipUpdate | Should -Be $false
+        $results.AvailableUpdates.Count | Should -Be 0
     }
 
     It 'keeps custom multi-version inventory without an extra placeholder row' {
@@ -775,12 +777,12 @@ Describe 'Post-install inventory' {
         function py { $global:LASTEXITCODE = 0; '3.14 * Python 3.14.2' }
         $action = @{ Name = 'Python'; ToolId = 'python'; Command = 'synthetic install'; Type = 'install' }
 
-        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should Be $true
+        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should -Be $true
 
-        $results.Tools.ContainsKey('Python') | Should Be $false
-        $results.Tools['Python 3.14'].Installed | Should Be '3.14.2'
-        $results.Tools['Python 3.14'].ToolId | Should Be 'python'
-        $SkipUpdate | Should Be $false
+        $results.Tools.ContainsKey('Python') | Should -Be $false
+        $results.Tools['Python 3.14'].Installed | Should -Be '3.14.2'
+        $results.Tools['Python 3.14'].ToolId | Should -Be 'python'
+        $SkipUpdate | Should -Be $false
     }
 
     It 'initializes all .NET SDK rows without checking releases after installation' {
@@ -790,13 +792,13 @@ Describe 'Post-install inventory' {
         function Invoke-SafeApiRequest { throw 'Post-install inventory must not check releases' }
         $action = @{ Name = '.NET SDK'; ToolId = 'dotnet-sdk'; Command = 'synthetic install'; Type = 'install' }
 
-        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should Be $true
+        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should -Be $true
 
-        $results.Tools.ContainsKey('.NET SDK') | Should Be $false
-        $results.Tools['.NET SDK 8.0.301'].Installed | Should Be '8.0.301'
-        $results.Tools['.NET SDK 9.0.102'].Installed | Should Be '9.0.102'
-        $results.AvailableUpdates.Count | Should Be 0
-        $SkipUpdate | Should Be $false
+        $results.Tools.ContainsKey('.NET SDK') | Should -Be $false
+        $results.Tools['.NET SDK 8.0.301'].Installed | Should -Be '8.0.301'
+        $results.Tools['.NET SDK 9.0.102'].Installed | Should -Be '9.0.102'
+        $results.AvailableUpdates.Count | Should -Be 0
+        $SkipUpdate | Should -Be $false
     }
 
     It 'preserves previously checked release information for an existing custom-tool row' {
@@ -809,12 +811,12 @@ Describe 'Post-install inventory' {
         function Get-CommandVersion { 'v2.0.0' }
         $action = @{ Name = 'NodeJS'; ToolId = 'nodejs'; Command = 'synthetic install'; Type = 'install' }
 
-        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should Be $true
+        Complete-InstallExecution -Action $action -Execution @{ ExitCode = 0 } | Should -Be $true
 
-        $results.Tools.NodeJS.Latest | Should Be 'v2.0.0'
-        $results.Tools.NodeJS.LatestCooldown | Should Be 'v2.0.0'
-        $results.Tools.NodeJS.LatestReleased | Should Be 'v2.1.0'
-        $results.Tools.NodeJS.AgeDays | Should Be 10
+        $results.Tools.NodeJS.Latest | Should -Be 'v2.0.0'
+        $results.Tools.NodeJS.LatestCooldown | Should -Be 'v2.0.0'
+        $results.Tools.NodeJS.LatestReleased | Should -Be 'v2.1.0'
+        $results.Tools.NodeJS.AgeDays | Should -Be 10
     }
 }
 
@@ -828,8 +830,8 @@ Describe 'Action execution' {
         Register-UpdateFailure -Name 'Example CLI' -Message 'first failure'
         Register-UpdateFailure -Name 'Example CLI' -Message 'second failure'
 
-        $results.UpdateFailed.Count | Should Be 1
-        $results.Errors.Count | Should Be 2
+        $results.UpdateFailed.Count | Should -Be 1
+        $results.Errors.Count | Should -Be 2
     }
 
     It 'dispatches ordinary actions through the tool command runner' {
@@ -838,8 +840,8 @@ Describe 'Action execution' {
 
         $execution = Invoke-ActionCommand -Action $action
 
-        $execution.ExitCode | Should Be 0
-        Assert-MockCalled Invoke-ToolCommand 1 -ParameterFilter { $Command -eq 'example update' -and $Type -eq 'direct' }
+        $execution.ExitCode | Should -Be 0
+        Should -Invoke -CommandName Invoke-ToolCommand -Times 1 -ParameterFilter { $Command -eq 'example update' -and $Type -eq 'direct' }
     }
 
     It 'dispatches direct Node updates through the verified installer' {
@@ -848,16 +850,16 @@ Describe 'Action execution' {
 
         $execution = Invoke-ActionCommand -Action $action
 
-        $execution.ExitCode | Should Be 0
-        Assert-MockCalled Invoke-ToolEntryPoint 1 -ParameterFilter { $ToolId -eq 'nodejs' -and $EntryPoint -eq 'Invoke-ToolUpdate' -and $Arguments.Version -eq '26.8.1' }
+        $execution.ExitCode | Should -Be 0
+        Should -Invoke -CommandName Invoke-ToolEntryPoint -Times 1 -ParameterFilter { $ToolId -eq 'nodejs' -and $EntryPoint -eq 'Invoke-ToolUpdate' -and $Arguments.Version -eq '26.8.1' }
     }
 
     It 'completes a successful update without recording a failure' {
         $action = @{ Name = 'Example CLI'; Command = 'example update'; Type = 'direct' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ Output = 'done'; ExitCode = 0 } | Should Be $true
-        $results.UpdateFailed.Count | Should Be 0
-        $results.Errors.Count | Should Be 0
+        Complete-UpdateExecution -Action $action -Execution @{ Output = 'done'; ExitCode = 0 } | Should -Be $true
+        $results.UpdateFailed.Count | Should -Be 0
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'fails a Deno update when refresh still reports the previous version' {
@@ -865,10 +867,10 @@ Describe 'Action execution' {
         Mock Refresh-ToolVersion { $true }
         $action = @{ Name = 'Deno'; ToolId = 'deno'; Command = 'deno upgrade'; Type = 'direct'; Version = '2.9.7' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ Output = ''; ExitCode = 0 } -Refresh | Should Be $false
+        Complete-UpdateExecution -Action $action -Execution @{ Output = ''; ExitCode = 0 } -Refresh | Should -Be $false
 
-        $results.UpdateFailed[0] | Should Be 'Deno'
-        $results.Errors[0] | Should Be 'Update verification failed for Deno. Expected at least 2.9.7, but found 2.9.6.'
+        $results.UpdateFailed[0] | Should -Be 'Deno'
+        $results.Errors[0] | Should -Be 'Update verification failed for Deno. Expected at least 2.9.7, but found 2.9.6.'
     }
 
     It 'completes a versioned update after refresh reaches the planned version' {
@@ -876,18 +878,18 @@ Describe 'Action execution' {
         Mock Refresh-ToolVersion { $results.Tools['Deno'].Installed = '2.9.7'; $true }
         $action = @{ Name = 'Deno'; ToolId = 'deno'; Command = 'deno upgrade'; Type = 'direct'; Version = '2.9.7' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ Output = ''; ExitCode = 0 } -Refresh | Should Be $true
+        Complete-UpdateExecution -Action $action -Execution @{ Output = ''; ExitCode = 0 } -Refresh | Should -Be $true
 
-        $results.UpdateFailed.Count | Should Be 0
-        $results.Errors.Count | Should Be 0
+        $results.UpdateFailed.Count | Should -Be 0
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'classifies a WinGet no-update response as a retryable failure' {
         $action = @{ Name = 'Example CLI'; Command = 'winget upgrade Example.CLI'; Type = 'winget'; OutcomePackageManager = 'winget.ps1' }
 
-        Complete-UpdateExecution -Action $action -Execution @{ Output = 'No applicable upgrade found'; ExitCode = 1 } | Should Be $false
-        $results.UpdateFailed[0] | Should Be 'Example CLI'
-        $results.Errors[0] | Should Match '^Skipped: Example CLI'
+        Complete-UpdateExecution -Action $action -Execution @{ Output = 'No applicable upgrade found'; ExitCode = 1 } | Should -Be $false
+        $results.UpdateFailed[0] | Should -Be 'Example CLI'
+        $results.Errors[0] | Should -Match '^Skipped: Example CLI'
     }
 
     It 'completes an install when its command is verified despite a nonzero package-manager exit' {
@@ -897,10 +899,10 @@ Describe 'Action execution' {
         Mock Refresh-ToolVersion { $true }
         $action = @{ Name = 'Example CLI'; Command = 'winget install Example.CLI'; Type = 'install' }
 
-        Complete-InstallExecution -Action $action -Execution @{ Output = 'already present'; ExitCode = 1 } | Should Be $true
+        Complete-InstallExecution -Action $action -Execution @{ Output = 'already present'; ExitCode = 1 } | Should -Be $true
 
-        $results.NotInstalled.Count | Should Be 0
-        Assert-MockCalled Refresh-ToolVersion 1 -ParameterFilter { $ToolName -eq 'Example CLI' }
+        $results.NotInstalled.Count | Should -Be 0
+        Should -Invoke -CommandName Refresh-ToolVersion -Times 1 -ParameterFilter { $ToolName -eq 'Example CLI' }
     }
 
     It 'keeps an unverifiable no-update install pending and records an error' {
@@ -909,21 +911,21 @@ Describe 'Action execution' {
         Mock Test-CommandExists { $false }
         $action = @{ Name = 'Missing CLI'; Command = 'winget install Missing.CLI'; Type = 'install'; OutcomePackageManager = 'winget.ps1' }
 
-        Complete-InstallExecution -Action $action -Execution @{ Output = 'No applicable upgrade found'; ExitCode = 1 } | Should Be $false
+        Complete-InstallExecution -Action $action -Execution @{ Output = 'No applicable upgrade found'; ExitCode = 1 } | Should -Be $false
 
-        $results.NotInstalled[0].Name | Should Be 'Missing CLI'
-        $results.Errors[0] | Should Match '^Install could not be verified for Missing CLI'
+        $results.NotInstalled[0].Name | Should -Be 'Missing CLI'
+        $results.Errors[0] | Should -Match '^Install could not be verified for Missing CLI'
         $toolsConfig.Remove('Missing CLI')
     }
 
     It 'classifies registry alignment success and failure' {
         $action = @{ Name = 'npm registry'; Command = 'npm config set registry'; Type = 'registry' }
 
-        Complete-RegistryExecution -Action $action -Execution @{ Output = 'aligned'; ExitCode = 0 } | Should Be $true
-        Complete-RegistryExecution -Action $action -Execution @{ Output = 'access denied'; ExitCode = 1 } | Should Be $false
+        Complete-RegistryExecution -Action $action -Execution @{ Output = 'aligned'; ExitCode = 0 } | Should -Be $true
+        Complete-RegistryExecution -Action $action -Execution @{ Output = 'access denied'; ExitCode = 1 } | Should -Be $false
 
-        $results.Errors.Count | Should Be 1
-        $results.Errors[0] | Should Be 'Registry alignment failed for npm registry. access denied'
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Be 'Registry alignment failed for npm registry. access denied'
     }
 
     It 'completes an ordinary force-mode update through a background job' {
@@ -932,9 +934,9 @@ Describe 'Action execution' {
 
         Invoke-ParallelUpdates -Updates @($update)
 
-        $results.UpdateFailed.Count | Should Be 0
-        $results.Errors.Count | Should Be 0
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter { $Object -eq "Starting Synthetic CLI: Write-Output 'job completed'" }
+        $results.UpdateFailed.Count | Should -Be 0
+        $results.Errors.Count | Should -Be 0
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter { $Object -eq "Starting Synthetic CLI: Write-Output 'job completed'" }
     }
 
     It 'records a nonzero background update command as failed' {
@@ -942,8 +944,8 @@ Describe 'Action execution' {
 
         Invoke-ParallelUpdates -Updates @($update)
 
-        $results.UpdateFailed[0] | Should Be 'Broken CLI'
-        $results.Errors[0] | Should Match '^Failed: Broken CLI'
+        $results.UpdateFailed[0] | Should -Be 'Broken CLI'
+        $results.Errors[0] | Should -Match '^Failed: Broken CLI'
     }
 
     It 'uses shared dispatch and completion for direct force-mode updates' {
@@ -954,9 +956,9 @@ Describe 'Action execution' {
 
         Invoke-ParallelUpdates -Updates @($update)
 
-        Assert-MockCalled Invoke-ActionCommand 1 -ParameterFilter { $Action.Name -eq 'NodeJS' }
-        Assert-MockCalled Complete-UpdateExecution 1 -ParameterFilter { $Action.Name -eq 'NodeJS' -and $Execution.ExitCode -eq 0 }
-        Assert-MockCalled Write-Host 1 -Scope It -ParameterFilter { $Object -eq 'Starting NodeJS: Node.js MSI' }
+        Should -Invoke -CommandName Invoke-ActionCommand -Times 1 -ParameterFilter { $Action.Name -eq 'NodeJS' }
+        Should -Invoke -CommandName Complete-UpdateExecution -Times 1 -ParameterFilter { $Action.Name -eq 'NodeJS' -and $Execution.ExitCode -eq 0 }
+        Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter { $Object -eq 'Starting NodeJS: Node.js MSI' }
     }
 
     It 'excludes registry and cleanup actions in force mode' {
@@ -970,7 +972,7 @@ Describe 'Action execution' {
 
         Invoke-ForceUpdates
 
-        Assert-MockCalled Invoke-ParallelUpdates 1 -ParameterFilter {
+        Should -Invoke -CommandName Invoke-ParallelUpdates -Times 1 -ParameterFilter {
             $Updates.Count -eq 1 -and $Updates[0].Name -eq 'Example CLI'
         }
     }

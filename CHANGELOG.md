@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Pin the contributor test suite to Pester 6.2.0 and the README capture
+  dependencies, including wcwidth 0.9.5.
+
 ## [2.12.0] - 2026-11-24
 
 ### Added

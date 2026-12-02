@@ -1,7 +1,9 @@
 # Validate catalog authoring rules without running checks, loading tool files, or accessing the network.
-$repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$schemaPath = Join-Path $repositoryPath 'tool-checker.schema.json'
-$catalogPath = Join-Path $repositoryPath 'tool-checker.json'
+BeforeAll {
+    $repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $schemaPath = Join-Path $repositoryPath 'tool-checker.schema.json'
+    $catalogPath = Join-Path $repositoryPath 'tool-checker.json'
+}
 
 Describe 'Catalog JSON Schema' {
     BeforeEach {
@@ -23,8 +25,8 @@ Describe 'Catalog JSON Schema' {
 
     It 'associates the shipped catalog with a local schema and validates every entry' {
         $json = Get-Content -LiteralPath $catalogPath -Raw
-        ($json | ConvertFrom-Json).'$schema' | Should Be './tool-checker.schema.json'
-        $json | Test-Json -SchemaFile $schemaPath -ErrorAction Stop | Should Be $true
+        ($json | ConvertFrom-Json).'$schema' | Should -Be './tool-checker.schema.json'
+        $json | Test-Json -SchemaFile $schemaPath -ErrorAction Stop | Should -Be $true
     }
 
     It 'accepts <Name>' -TestCases @(
@@ -68,7 +70,7 @@ Describe 'Catalog JSON Schema' {
     ) {
         param($Name, $Change)
         & $Change $catalog
-        $catalog | ConvertTo-Json -Depth 20 | Test-Json -SchemaFile $schemaPath -ErrorAction Stop | Should Be $true
+        $catalog | ConvertTo-Json -Depth 20 | Test-Json -SchemaFile $schemaPath -ErrorAction Stop | Should -Be $true
     }
 
     It 'rejects <Name>' -TestCases @(
@@ -129,6 +131,6 @@ Describe 'Catalog JSON Schema' {
     ) {
         param($Name, $Change)
         & $Change $catalog
-        $catalog | ConvertTo-Json -Depth 20 | Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue | Should Be $false
+        $catalog | ConvertTo-Json -Depth 20 | Test-Json -SchemaFile $schemaPath -ErrorAction SilentlyContinue | Should -Be $false
     }
 }

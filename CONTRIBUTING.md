@@ -5,12 +5,18 @@ predictable, and usable on the platforms they claim to support.
 
 ## Before you start
 
-- Use PowerShell 7 or later.
-- Install [Pester](https://pester.dev/) to run the test suite.
+- Use PowerShell 7 or later to run Tool Checker. The test suite requires
+  PowerShell 7.4 or later and [Pester](https://pester.dev/) 6.2.0.
 - Do not include credentials, private registry URLs, or other secrets in issues,
   tests, configuration, or command output.
 - Open a Tool Catalog Addition issue before adding a new tool so its release
   source, platform support, and update behavior can be reviewed.
+
+Install the pinned test dependency from a registered PowerShell repository:
+
+```powershell
+Install-PSResource -RequiredResourceFile ./RequiredResources.psd1 -Scope CurrentUser
+```
 
 ## Add a tool catalog entry
 
@@ -428,7 +434,8 @@ and worker definition closure.
 Run the automated tests from the repository root:
 
 ```powershell
-Invoke-Pester -Script @('./infra/tests', './tools/tests')
+Import-Module Pester -RequiredVersion (Import-PowerShellDataFile ./RequiredResources.psd1).Pester.version
+Invoke-Pester -Path @('./infra/tests', './tools/tests')
 ```
 
 Confirm that the catalog remains valid JSON:

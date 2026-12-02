@@ -220,10 +220,13 @@ shadowed on `PATH`.
 
 ### Tests
 
-The characterization tests require Pester and run without invoking tool checks or update actions:
+The characterization tests require the Pester dependency described in
+[CONTRIBUTING.md](../CONTRIBUTING.md#before-you-start) and run without invoking
+tool checks or update actions:
 
 ```powershell
-Invoke-Pester -Script @('./infra/tests', './tools/tests')
+Import-Module Pester -RequiredVersion (Import-PowerShellDataFile ./RequiredResources.psd1).Pester.version
+Invoke-Pester -Path @('./infra/tests', './tools/tests')
 ```
 
 ### Tool selection and registry policy

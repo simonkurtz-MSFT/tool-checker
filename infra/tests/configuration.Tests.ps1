@@ -1,23 +1,25 @@
 # Configuration loading/snapshot contracts using temporary catalog and env fixtures.
 # Isolated sessions verify that readers do not load tools or replace caller state.
-$repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$scriptPath = Join-Path $repositoryPath 'tool-checker.ps1'
-$configurationPath = Join-Path $repositoryPath 'infra/configuration.ps1'
-$testEnvFile = Join-Path ([System.IO.Path]::GetTempPath()) "configuration-tests-$([guid]::NewGuid()).env"
-. $scriptPath -EnvFile $testEnvFile
-$toolsJson = Get-Content (Join-Path $repositoryPath 'tool-checker.json') -Raw | ConvertFrom-Json
+BeforeAll {
+    $repositoryPath = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $scriptPath = Join-Path $repositoryPath 'tool-checker.ps1'
+    $configurationPath = Join-Path $repositoryPath 'infra/configuration.ps1'
+    $testEnvFile = Join-Path ([System.IO.Path]::GetTempPath()) "configuration-tests-$([guid]::NewGuid()).env"
+    . $scriptPath -EnvFile $testEnvFile
+    $toolsJson = Get-Content (Join-Path $repositoryPath 'tool-checker.json') -Raw | ConvertFrom-Json
+}
 
 Describe 'Configuration infrastructure' {
     It 'defines functions only and loads each from the configuration file' {
         $parseErrors = $null
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($configurationPath, [ref]$null, [ref]$parseErrors)
-        $parseErrors.Count | Should Be 0
-        @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should Be 0
-        $ast.EndBlock.Statements.Count | Should Be 8
+        $parseErrors.Count | Should -Be 0
+        @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should -Be 0
+        $ast.EndBlock.Statements.Count | Should -Be 8
         foreach ($definition in $ast.EndBlock.Statements) {
-            (Get-Command $definition.Name).ScriptBlock.File | Should Be $configurationPath
+            (Get-Command $definition.Name).ScriptBlock.File | Should -Be $configurationPath
         }
-        @(& { . $configurationPath } *>&1).Count | Should Be 0
+        @(& { . $configurationPath } *>&1).Count | Should -Be 0
     }
 
     It 'fails clearly for missing <Infrastructure> infrastructure while Version remains independent' -TestCases @(
@@ -47,14 +49,14 @@ Describe 'Configuration infrastructure' {
         $label = (Get-Culture).TextInfo.ToTitleCase($Infrastructure)
         $loadedScriptRoot = Split-Path (Get-Command -Name $copiedScript).ScriptBlock.File
         $expectedPath = Join-Path $loadedScriptRoot "infra/$Infrastructure.ps1"
-        $message | Should Be "$label infrastructure file not found: $expectedPath"
-        (& $copiedScript -Version) | Should Be $script:ToolCheckerVersion
+        $message | Should -Be "$label infrastructure file not found: $expectedPath"
+        (& $copiedScript -Version) | Should -Be $script:ToolCheckerVersion
     }
 
     It 'ships the lookup helper to workers without configuration readers or startup validation' {
         $functionBlock = Get-ParallelCheckFunctionBlock
-        $functionBlock | Should Match 'function Get-ToolConfiguration'
-        $functionBlock | Should Not Match 'function Read-ToolCheckerConfiguration|function Read-DotEnvFile|function Get-ToolCatalogSelection|function Assert-ToolConfigurations|function Get-ToolSortKey'
+        $functionBlock | Should -Match 'function Get-ToolConfiguration'
+        $functionBlock | Should -Not -Match 'function Read-ToolCheckerConfiguration|function Read-DotEnvFile|function Get-ToolCatalogSelection|function Assert-ToolConfigurations|function Get-ToolSortKey'
     }
 }
 
@@ -80,10 +82,10 @@ Describe 'Configuration snapshots' {
         $catalog.tools.alpha.WindowsInstallMayRequireTerminalRestart = $false
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        $snapshot.ToolsConfiguration['Alpha CLI'].InstallUnattended | Should Be $true
-        $snapshot.ToolsConfiguration['Alpha CLI'].WindowsInstallUnattended | Should Be $false
-        $snapshot.ToolsConfiguration['Alpha CLI'].InstallMayRequireTerminalRestart | Should Be $true
-        $snapshot.ToolsConfiguration['Alpha CLI'].WindowsInstallMayRequireTerminalRestart | Should Be $false
+        $snapshot.ToolsConfiguration['Alpha CLI'].InstallUnattended | Should -Be $true
+        $snapshot.ToolsConfiguration['Alpha CLI'].WindowsInstallUnattended | Should -Be $false
+        $snapshot.ToolsConfiguration['Alpha CLI'].InstallMayRequireTerminalRestart | Should -Be $true
+        $snapshot.ToolsConfiguration['Alpha CLI'].WindowsInstallMayRequireTerminalRestart | Should -Be $false
     }
 
     It 'rejects non-boolean <Property> at runtime' -TestCases @(
@@ -95,7 +97,7 @@ Describe 'Configuration snapshots' {
         $catalog.tools.alpha[$Property] = 'false'
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv } |
-            Should Throw "Tool 'Alpha CLI' property '$Property' must be a boolean."
+            Should -Throw "*Tool 'Alpha CLI' property '$Property' must be a boolean.*"
     }
 
     It 'reads configuration standalone without loading the main script or tool definitions' {
@@ -107,11 +109,11 @@ Describe 'Configuration snapshots' {
                 Read-ToolCheckerConfiguration -ConfigPath $catalogPath -EnvFile $envPath
             }).AddArgument($configurationPath).AddArgument($fixtureCatalog).AddArgument($fixtureEnv)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].ToolsConfiguration.Count | Should Be 2
-            $observed[0].CooldownDays | Should Be 8
-            $observed[0].MaximumCooldownDays | Should Be 30
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].ToolsConfiguration.Count | Should -Be 2
+            $observed[0].CooldownDays | Should -Be 8
+            $observed[0].MaximumCooldownDays | Should -Be 30
         } finally {
             $session.Dispose()
         }
@@ -119,22 +121,22 @@ Describe 'Configuration snapshots' {
 
     It 'applies defaults while retaining explicit false values and ordered install commands' {
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        ($snapshot.ToolsConfiguration.Keys -join ',') | Should Be 'Alpha CLI,Zulu CLI'
-        $snapshot.ToolsConfiguration['Alpha CLI'].Id | Should Be 'alpha'
-        $snapshot.ToolsConfiguration['Alpha CLI'].Enabled | Should Be $true
-        $snapshot.ToolsConfiguration['Alpha CLI'].ProductionReleasesOnly | Should Be $true
-        $snapshot.ToolsConfiguration['Zulu CLI'].Enabled | Should Be $false
-        $snapshot.ToolsConfiguration['Zulu CLI'].ProductionReleasesOnly | Should Be $false
-        ($snapshot.ToolsConfiguration['Alpha CLI'].InstallCommands -is [System.Collections.Specialized.OrderedDictionary]) | Should Be $true
-        ($snapshot.ToolsConfiguration['Alpha CLI'].InstallCommands.Keys -join ',') | Should Be 'Windows (amd64),Linux'
+        ($snapshot.ToolsConfiguration.Keys -join ',') | Should -Be 'Alpha CLI,Zulu CLI'
+        $snapshot.ToolsConfiguration['Alpha CLI'].Id | Should -Be 'alpha'
+        $snapshot.ToolsConfiguration['Alpha CLI'].Enabled | Should -Be $true
+        $snapshot.ToolsConfiguration['Alpha CLI'].ProductionReleasesOnly | Should -Be $true
+        $snapshot.ToolsConfiguration['Zulu CLI'].Enabled | Should -Be $false
+        $snapshot.ToolsConfiguration['Zulu CLI'].ProductionReleasesOnly | Should -Be $false
+        ($snapshot.ToolsConfiguration['Alpha CLI'].InstallCommands -is [System.Collections.Specialized.OrderedDictionary]) | Should -Be $true
+        ($snapshot.ToolsConfiguration['Alpha CLI'].InstallCommands.Keys -join ',') | Should -Be 'Windows (amd64),Linux'
     }
 
     It 'normalizes and deduplicates selection while retaining the complete catalog ID count' {
         Set-Content -LiteralPath $fixtureEnv -Value 'TOOL_CHECKER_TOOLS= ALPHA,alpha, , '
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        $snapshot.ToolsConfiguration.Count | Should Be 1
-        $snapshot.ToolsConfiguration.Contains('Alpha CLI') | Should Be $true
-        $snapshot.CatalogToolIds.Count | Should Be 2
+        $snapshot.ToolsConfiguration.Count | Should -Be 1
+        $snapshot.ToolsConfiguration.Contains('Alpha CLI') | Should -Be $true
+        $snapshot.CatalogToolIds.Count | Should -Be 2
     }
 
     It 'preserves dotenv quoting export comments and last-value behavior' {
@@ -148,23 +150,23 @@ Describe 'Configuration snapshots' {
             'not an assignment'
         )
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        $snapshot.RegistryEnvironment.EXAMPLE | Should Be 'value # retained'
-        $snapshot.RegistryEnvironment.UNQUOTED | Should Be 'value'
-        $snapshot.RegistryEnvironment.EMPTY | Should Be ''
-        $snapshot.RegistryEnvironment.Count | Should Be 4
-        $snapshot.ToolsConfiguration.Count | Should Be 1
+        $snapshot.RegistryEnvironment.EXAMPLE | Should -Be 'value # retained'
+        $snapshot.RegistryEnvironment.UNQUOTED | Should -Be 'value'
+        $snapshot.RegistryEnvironment.EMPTY | Should -Be ''
+        $snapshot.RegistryEnvironment.Count | Should -Be 4
+        $snapshot.ToolsConfiguration.Count | Should -Be 1
     }
 
     It 'uses the catalog default unless a runtime override is explicitly supplied including zero' {
-        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -CooldownDays 0).CooldownDays | Should Be 8
-        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0).CooldownDays | Should Be 0
-        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 12).CooldownDays | Should Be 12
+        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -CooldownDays 0).CooldownDays | Should -Be 8
+        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0).CooldownDays | Should -Be 0
+        (Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 12).CooldownDays | Should -Be 12
     }
 
     It 'still rejects invalid catalog cooldowns when an override is supplied' {
         $catalog.settings.CooldownDays = 'invalid'
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
-        { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0 } | Should Throw 'Catalog settings.CooldownDays'
+        { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0 } | Should -Throw '*Catalog settings.CooldownDays*'
     }
 
     It 'resolves per-tool cooldowns with <Case>' -TestCases @(
@@ -184,8 +186,8 @@ Describe 'Configuration snapshots' {
         $options = @{ ConfigPath = $fixtureCatalog; EnvFile = $fixtureEnv }
         if ($null -ne $OverrideDays) { $options.HasCooldownOverride = $true; $options.CooldownDays = $OverrideDays }
         $snapshot = Read-ToolCheckerConfiguration @options
-        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should Be $Expected
-        $snapshot.ToolsConfiguration['Zulu CLI'].CooldownDays | Should Be $OtherExpected
+        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should -Be $Expected
+        $snapshot.ToolsConfiguration['Zulu CLI'].CooldownDays | Should -Be $OtherExpected
     }
 
     It 'rejects invalid tool cooldown <Value> even when overridden' -TestCases @(
@@ -196,7 +198,7 @@ Describe 'Configuration snapshots' {
         $catalog.tools.alpha.CooldownDays = $Value
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0 } |
-            Should Throw "Tool 'Alpha CLI' property 'CooldownDays'"
+            Should -Throw "*Tool 'Alpha CLI' property 'CooldownDays'*"
     }
 
     It 'requires catalog <Property> even when a runtime override is supplied' -TestCases @(
@@ -206,7 +208,7 @@ Describe 'Configuration snapshots' {
         $catalog.settings.Remove($Property)
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 0 } |
-            Should Throw "Catalog settings.$Property"
+            Should -Throw "*Catalog settings.$Property*"
     }
 
     It 'rejects invalid maximum <Value>' -TestCases @(
@@ -216,7 +218,7 @@ Describe 'Configuration snapshots' {
         $catalog.settings.MaximumCooldownDays = $Value
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv } |
-            Should Throw 'Catalog settings.MaximumCooldownDays must be a nonnegative integer.'
+            Should -Throw '*Catalog settings.MaximumCooldownDays must be a nonnegative integer.*'
     }
 
     It 'reads the default and maximum from the supplied catalog without script fallbacks' {
@@ -224,12 +226,12 @@ Describe 'Configuration snapshots' {
         $catalog.tools.alpha.CooldownDays = 45
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should Be 45
-        $snapshot.ToolsConfiguration['Zulu CLI'].CooldownDays | Should Be 40
-        $snapshot.MaximumCooldownDays | Should Be 45
+        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should -Be 45
+        $snapshot.ToolsConfiguration['Zulu CLI'].CooldownDays | Should -Be 40
+        $snapshot.MaximumCooldownDays | Should -Be 45
         $override = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 45
-        $override.ToolsConfiguration['Alpha CLI'].CooldownDays | Should Be 45
-        $override.ToolsConfiguration['Zulu CLI'].CooldownDays | Should Be 45
+        $override.ToolsConfiguration['Alpha CLI'].CooldownDays | Should -Be 45
+        $override.ToolsConfiguration['Zulu CLI'].CooldownDays | Should -Be 45
     }
 
     It 'enforces a changed catalog maximum for <Source>' -TestCases @(
@@ -244,23 +246,23 @@ Describe 'Configuration snapshots' {
             'runtime' { $options.HasCooldownOverride = $true; $options.CooldownDays = 13 }
         }
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
-        { Read-ToolCheckerConfiguration @options } | Should Throw 'no greater than 12'
+        { Read-ToolCheckerConfiguration @options } | Should -Throw '*no greater than 12*'
     }
 
     It 'allows a zero maximum when all cooldowns are zero' {
         $catalog.settings = @{ CooldownDays = 0; MaximumCooldownDays = 0 }
         $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
         $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
-        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should Be 0
+        $snapshot.ToolsConfiguration['Alpha CLI'].CooldownDays | Should -Be 0
     }
 
     It 'accepts a missing optional env file and resolves relative paths from the caller location' {
         Push-Location $TestDrive
         try {
             $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile 'missing.env'
-            $snapshot.ResolvedEnvFile | Should Be (Join-Path (Get-Location).Path 'missing.env')
-            $snapshot.RegistryEnvironment.Count | Should Be 0
-            $snapshot.ToolsConfiguration.Count | Should Be 2
+            $snapshot.ResolvedEnvFile | Should -Be (Join-Path (Get-Location).Path 'missing.env')
+            $snapshot.RegistryEnvironment.Count | Should -Be 0
+            $snapshot.ToolsConfiguration.Count | Should -Be 2
         } finally {
             Pop-Location
         }
@@ -272,10 +274,10 @@ Describe 'Configuration snapshots' {
         $beforeDefinitions = ConvertTo-Json $script:ToolDefinitions -Depth 5 -Compress
         $beforeCooldown = $script:ReleaseCooldownDays
         $null = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -HasCooldownOverride $true -CooldownDays 3
-        (ConvertTo-Json $toolsConfig -Depth 10 -Compress) | Should Be $beforeTools
-        (ConvertTo-Json $script:RegistryEnvironment -Depth 10 -Compress) | Should Be $beforeEnvironment
-        (ConvertTo-Json $script:ToolDefinitions -Depth 5 -Compress) | Should Be $beforeDefinitions
-        $script:ReleaseCooldownDays | Should Be $beforeCooldown
+        (ConvertTo-Json $toolsConfig -Depth 10 -Compress) | Should -Be $beforeTools
+        (ConvertTo-Json $script:RegistryEnvironment -Depth 10 -Compress) | Should -Be $beforeEnvironment
+        (ConvertTo-Json $script:ToolDefinitions -Depth 5 -Compress) | Should -Be $beforeDefinitions
+        $script:ReleaseCooldownDays | Should -Be $beforeCooldown
     }
 }
 
@@ -283,11 +285,11 @@ Describe 'Shipped environment template' {
     It 'lists every catalog tool exactly once in the example selection' {
         $selectionLines = @(Get-Content -LiteralPath (Join-Path $repositoryPath '.env.example') |
             Where-Object { $_ -match '^\s*#\s*TOOL_CHECKER_TOOLS=' })
-        $selectionLines.Count | Should Be 1
+        $selectionLines.Count | Should -Be 1
         $exampleIds = @(($selectionLines[0] -replace '^\s*#\s*TOOL_CHECKER_TOOLS=', '') -split ',' |
             ForEach-Object { $_.Trim() } | Sort-Object)
         $catalogIds = @($toolsJson.tools.PSObject.Properties | ForEach-Object { $_.Name } | Sort-Object)
-        ($exampleIds -join ',') | Should Be ($catalogIds -join ',')
+        ($exampleIds -join ',') | Should -Be ($catalogIds -join ',')
     }
 }
 
@@ -319,12 +321,12 @@ Describe 'Interactive environment setup' {
 
         $completed = Initialize-ToolCheckerEnvironment -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -TemplatePath $fixtureTemplate
 
-        $completed | Should Be $true
+        $completed | Should -Be $true
         $environmentContent = Get-Content -LiteralPath $fixtureEnv -Raw
-        $environmentContent | Should Match '(?m)^TOOL_CHECKER_TOOLS=alpha,zulu$'
-        $environmentContent | Should Match '# npm user registry'
-        $environmentContent | Should Match '# NPM_CONFIG_REGISTRY=https://registry.npmjs.org/'
-        Assert-MockCalled Read-Host 1 -Scope It
+        $environmentContent | Should -Match '(?m)^TOOL_CHECKER_TOOLS=alpha,zulu$'
+        $environmentContent | Should -Match '# npm user registry'
+        $environmentContent | Should -Match '# NPM_CONFIG_REGISTRY=https://registry.npmjs.org/'
+        Should -Invoke -CommandName Read-Host -Times 1 -Scope It
     }
 
     It 'writes the selected tools and retries invalid input' {
@@ -335,9 +337,9 @@ Describe 'Interactive environment setup' {
 
         $completed = Initialize-ToolCheckerEnvironment -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -TemplatePath $fixtureTemplate
 
-        $completed | Should Be $true
-        (Get-Content -LiteralPath $fixtureEnv -Raw) | Should Match '(?m)^TOOL_CHECKER_TOOLS=zulu,alpha$'
-        Assert-MockCalled Read-Host 2 -Scope It
+        $completed | Should -Be $true
+        (Get-Content -LiteralPath $fixtureEnv -Raw) | Should -Match '(?m)^TOOL_CHECKER_TOOLS=zulu,alpha$'
+        Should -Invoke -CommandName Read-Host -Times 2 -Scope It
     }
 
     It 'returns false without creating an environment file when the user selects zero' {
@@ -345,17 +347,17 @@ Describe 'Interactive environment setup' {
 
         $completed = Initialize-ToolCheckerEnvironment -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -TemplatePath $fixtureTemplate
 
-        $completed | Should Be $false
-        Test-Path -LiteralPath $fixtureEnv | Should Be $false
-        Assert-MockCalled Read-Host 1 -Scope It
+        $completed | Should -Be $false
+        Test-Path -LiteralPath $fixtureEnv | Should -Be $false
+        Should -Invoke -CommandName Read-Host -Times 1 -Scope It
     }
 
     It 'fails clearly when the environment template is missing' {
         Mock Read-Host { throw 'Setup must validate its template before prompting.' }
 
         { Initialize-ToolCheckerEnvironment -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv -TemplatePath (Join-Path $TestDrive 'missing.example') } |
-            Should Throw 'Environment template file not found'
-        Assert-MockCalled Read-Host 0 -Scope It
+            Should -Throw '*Environment template file not found*'
+        Should -Invoke -CommandName Read-Host -Times 0 -Scope It
     }
 }
 
@@ -363,35 +365,35 @@ Describe 'Tool configuration' {
     It 'loads stable, unique catalog IDs for display-named tools' {
         $catalogIds = @($toolsConfig.Values | ForEach-Object { $_.Id })
 
-        $toolsConfig['Azure CLI Extensions'].Id | Should Be 'azure-cli-extensions'
-        $toolsConfig['Azure Developer CLI'].Id | Should Be 'azure-dev-cli'
-        $catalogIds.Count | Should Be ($catalogIds | Select-Object -Unique).Count
-        $catalogIds | ForEach-Object { $_ | Should Match '^[a-z][a-z0-9-]*$' }
+        $toolsConfig['Azure CLI Extensions'].Id | Should -Be 'azure-cli-extensions'
+        $toolsConfig['Azure Developer CLI'].Id | Should -Be 'azure-dev-cli'
+        $catalogIds.Count | Should -Be ($catalogIds | Select-Object -Unique).Count
+        $catalogIds | ForEach-Object { $_ | Should -Match '^[a-z][a-z0-9-]*$' }
     }
 
     It 'applies defaults for optional custom-check properties' {
-        $toolsConfig['Azure CLI Extensions'].Enabled | Should Be $true
-        $toolsConfig['Azure CLI Extensions'].ProductionReleasesOnly | Should Be $true
+        $toolsConfig['Azure CLI Extensions'].Enabled | Should -Be $true
+        $toolsConfig['Azure CLI Extensions'].ProductionReleasesOnly | Should -Be $true
     }
 
     It 'returns a configured custom checker with required properties' {
         $config = Get-ToolConfiguration -ToolName 'NodeJS' -RequiredProperties @('ToolFile', 'Command')
 
-        $config.ToolFile | Should Be 'nodejs.ps1'
-        $config.Command | Should Be 'node'
+        $config.ToolFile | Should -Be 'nodejs.ps1'
+        $config.Command | Should -Be 'node'
     }
 
     It 'rejects an unknown tool' {
-        { Get-ToolConfiguration -ToolName 'Missing Tool' } | Should Throw 'Tool configuration not found: Missing Tool'
+        { Get-ToolConfiguration -ToolName 'Missing Tool' } | Should -Throw '*Tool configuration not found: Missing Tool*'
     }
 
     It 'rejects a missing required property' {
         { Get-ToolConfiguration -ToolName 'Azure CLI Extensions' -RequiredProperties @('ApiUrl') } |
-            Should Throw "Tool 'Azure CLI Extensions' requires configuration property 'ApiUrl'."
+            Should -Throw "*Tool 'Azure CLI Extensions' requires configuration property 'ApiUrl'.*"
     }
 
     It 'resolves every configured custom checker' {
-        { Assert-ToolConfigurations } | Should Not Throw
+        { Assert-ToolConfigurations } | Should -Not -Throw
     }
 
     It 'rejects a custom tool without a declared tool file' {
@@ -403,7 +405,7 @@ Describe 'Tool configuration' {
         }
         try {
             { Assert-ToolConfigurations } |
-                Should Throw "Tool 'Broken Custom Tool' requires configuration property 'ToolFile'."
+                Should -Throw "*Tool 'Broken Custom Tool' requires configuration property 'ToolFile'.*"
         } finally {
             $toolsConfig.Remove('Broken Custom Tool')
         }
@@ -421,7 +423,7 @@ Describe 'Tool configuration' {
         }
         try {
             { Assert-ToolConfigurations } |
-                Should Throw "Custom tool 'Broken Custom Tool' requires its ToolFile to define Test-Tool."
+                Should -Throw "*Custom tool 'Broken Custom Tool' requires its ToolFile to define Test-Tool.*"
         } finally {
             $toolsConfig.Remove('Broken Custom Tool')
         }
@@ -434,7 +436,7 @@ Describe 'Tool configuration' {
         }
         try {
             { Assert-ToolConfigurations } |
-                Should Throw "Tool 'Broken Tool' has unsupported CheckType 'manual'."
+                Should -Throw "*Tool 'Broken Tool' has unsupported CheckType 'manual'.*"
         } finally {
             $toolsConfig.Remove('Broken Tool')
         }
@@ -451,7 +453,7 @@ Describe 'Tool configuration' {
         }
         try {
             { Assert-ToolConfigurations } |
-                Should Throw "Standard tool 'Broken Standard Tool' requires either 'VersionFlag' or 'VersionCommand'."
+                Should -Throw "*Standard tool 'Broken Standard Tool' requires either 'VersionFlag' or 'VersionCommand'.*"
         } finally {
             $toolsConfig.Remove('Broken Standard Tool')
         }
@@ -462,22 +464,22 @@ Describe 'Tool catalog selection' {
     It 'selects the complete catalog when no IDs are requested' {
         $selection = Get-ToolCatalogSelection -Tools $toolsJson.tools
 
-        $selection.CatalogToolIds.Count | Should Be @($toolsJson.tools.PSObject.Properties).Count
-        $selection.SelectedEntries.Count | Should Be $selection.CatalogToolIds.Count
+        $selection.CatalogToolIds.Count | Should -Be @($toolsJson.tools.PSObject.Properties).Count
+        $selection.SelectedEntries.Count | Should -Be $selection.CatalogToolIds.Count
     }
 
     It 'filters requested catalog IDs and retains display sort order' {
         $selection = Get-ToolCatalogSelection -Tools $toolsJson.tools -RequestedToolIds @('deno', 'azure-cli-extensions')
 
-        $selection.SelectedEntries.Count | Should Be 2
-        $selection.SelectedEntries[0].Id | Should Be 'azure-cli-extensions'
-        $selection.SelectedEntries[0].Name | Should Be 'Azure CLI Extensions'
-        $selection.SelectedEntries[1].Id | Should Be 'deno'
+        $selection.SelectedEntries.Count | Should -Be 2
+        $selection.SelectedEntries[0].Id | Should -Be 'azure-cli-extensions'
+        $selection.SelectedEntries[0].Name | Should -Be 'Azure CLI Extensions'
+        $selection.SelectedEntries[1].Id | Should -Be 'deno'
     }
 
     It 'rejects a requested ID that is absent from the catalog' {
         { Get-ToolCatalogSelection -Tools $toolsJson.tools -RequestedToolIds @('deno', 'missing-tool') } |
-            Should Throw 'TOOL_CHECKER_TOOLS contains unknown catalog ID(s): missing-tool'
+            Should -Throw '*TOOL_CHECKER_TOOLS contains unknown catalog ID(s): missing-tool*'
     }
 
     It 'rejects a catalog ID that is not a lowercase semantic identifier' {
@@ -486,7 +488,7 @@ Describe 'Tool catalog selection' {
         }
 
         { Get-ToolCatalogSelection -Tools $invalidCatalog } |
-            Should Throw "Tool catalog ID 'Invalid Tool' must use lowercase letters, numbers, and hyphens."
+            Should -Throw "*Tool catalog ID 'Invalid Tool' must use lowercase letters, numbers, and hyphens.*"
     }
 
     It 'rejects a catalog entry without a display name' {
@@ -495,7 +497,7 @@ Describe 'Tool catalog selection' {
         }
 
         { Get-ToolCatalogSelection -Tools $missingNameCatalog } |
-            Should Throw "Tool catalog entry 'valid-tool' requires a display Name."
+            Should -Throw "*Tool catalog entry 'valid-tool' requires a display Name.*"
     }
 
     It 'rejects duplicate display names even when neither entry is selected' {
@@ -505,7 +507,7 @@ Describe 'Tool catalog selection' {
         }
 
         { Get-ToolCatalogSelection -Tools $duplicateNameCatalog -RequestedToolIds @('first-tool') } |
-            Should Throw "Tool catalog display Name 'Same Tool' must be unique."
+            Should -Throw "*Tool catalog display Name 'Same Tool' must be unique.*"
     }
 }
 
@@ -567,12 +569,12 @@ Describe 'Cooldown configuration' {
             }).AddArgument((Join-Path $cooldownDirectory 'tool-checker.ps1')).AddArgument($testEnvFile).AddArgument($OverrideDays)
             $observed = @($session.Invoke())
 
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Main.Days | Should Be $ExpectedDays
-            $observed[0].Worker.Days | Should Be $ExpectedDays
-            $observed[0].Main.Installable | Should Be $ExpectedInstallable
-            $observed[0].Worker.Installable | Should Be $ExpectedInstallable
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Main.Days | Should -Be $ExpectedDays
+            $observed[0].Worker.Days | Should -Be $ExpectedDays
+            $observed[0].Main.Installable | Should -Be $ExpectedInstallable
+            $observed[0].Worker.Installable | Should -Be $ExpectedInstallable
         } finally {
             $session.Dispose()
         }
@@ -590,8 +592,8 @@ Describe 'Cooldown configuration' {
                 }).AddArgument((Join-Path $cooldownDirectory 'tool-checker.ps1')).AddArgument($testEnvFile)
                 $observed = @($session.Invoke())
 
-                $observed.Count | Should Be 1
-                $observed[0] | Should Match 'Catalog settings.CooldownDays must be a nonnegative integer'
+                $observed.Count | Should -Be 1
+                $observed[0] | Should -Match 'Catalog settings.CooldownDays must be a nonnegative integer'
             } finally {
                 $session.Dispose()
             }
@@ -608,8 +610,8 @@ Describe 'Cooldown configuration' {
             }).AddArgument($scriptPath).AddArgument($testEnvFile).AddArgument($Days)
             $observed = @($session.Invoke())
 
-            $observed.Count | Should Be 1
-            $observed[0] | Should Match 'Runtime CooldownDays must be a nonnegative integer no greater than 30'
+            $observed.Count | Should -Be 1
+            $observed[0] | Should -Match 'Runtime CooldownDays must be a nonnegative integer no greater than 30'
         } finally {
             $session.Dispose()
         }

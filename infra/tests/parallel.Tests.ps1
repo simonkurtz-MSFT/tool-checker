@@ -1,6 +1,8 @@
 # Real runspace lifecycle, worker-definition, merge, and timeout checks with synthetic inputs.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "parallel-tests-$([guid]::NewGuid()).env")
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "parallel-tests-$([guid]::NewGuid()).env")
+}
 
 Describe 'Parallel check resource cleanup' {
     It 'disposes workers and their pool on the <FailureStage> path' -TestCases @(
@@ -81,23 +83,23 @@ Describe 'Parallel check resource cleanup' {
             }).AddArgument($scriptPath).AddArgument((Join-Path $TestDrive 'missing.env')).AddArgument($FailureStage)
             $observed = @($session.Invoke())[-1]
             if ($FailureStage -eq 'startup') {
-                $observed.Message | Should Match 'Synthetic startup failure'
-                $observed.FirstWorkerState | Should Be 'Stopped'
+                $observed.Message | Should -Match 'Synthetic startup failure'
+                $observed.FirstWorkerState | Should -Be 'Stopped'
             } elseif ($FailureStage -in @('collection', 'cleanup')) {
-                $observed.Message | Should Match 'Synthetic collection failure'
+                $observed.Message | Should -Match 'Synthetic collection failure'
             } else {
-                [string]::IsNullOrEmpty($observed.Message) | Should Be $true
+                [string]::IsNullOrEmpty($observed.Message) | Should -Be $true
                 if ($FailureStage -eq 'timeout') {
-                    $observed.Errors.Count | Should Be 2
-                    $observed.Errors[0] | Should Match 'check timed out'
+                    $observed.Errors.Count | Should -Be 2
+                    $observed.Errors[0] | Should -Match 'check timed out'
                 } else {
-                    $observed.Errors.Count | Should Be 0
+                    $observed.Errors.Count | Should -Be 0
                 }
             }
-            $observed.Disposed.Count | Should Be 2
-            @($observed.Disposed | Where-Object { -not $_ }).Count | Should Be 0
-            $observed.PoolState | Should Be 'Closed'
-            $observed.PoolDisposed | Should Be $true
+            $observed.Disposed.Count | Should -Be 2
+            @($observed.Disposed | Where-Object { -not $_ }).Count | Should -Be 0
+            $observed.PoolState | Should -Be 'Closed'
+            $observed.PoolDisposed | Should -Be $true
         } finally {
             $session.Dispose()
         }
@@ -108,18 +110,18 @@ Describe 'Parallel check orchestration' {
     It 'rehydrates configured checker dependencies without including the main entry point' {
         $functionBlock = Get-ParallelCheckFunctionBlock
 
-        $functionBlock | Should Match 'function Test-Tool'
-        $functionBlock | Should Match 'function Set-LatestToolVersion'
-        $functionBlock | Should Not Match 'function Main'
+        $functionBlock | Should -Match 'function Test-Tool'
+        $functionBlock | Should -Match 'function Set-LatestToolVersion'
+        $functionBlock | Should -Not -Match 'function Main'
     }
 
     It 'creates a mergeable timeout result with an unknown tool marker' {
         $timeoutResult = New-ParallelCheckTimeoutResult -Index 2 -Name 'Slow CLI' -TimeoutSec 5
 
-        $timeoutResult.Index | Should Be 2
-        $timeoutResult.Tools['Slow CLI'].Installed | Should Be 'unknown'
-        $timeoutResult.Tools['Slow CLI'].CheckTimedOut | Should Be $true
-        $timeoutResult.Errors[0] | Should Be 'Slow CLI check timed out after 5s'
+        $timeoutResult.Index | Should -Be 2
+        $timeoutResult.Tools['Slow CLI'].Installed | Should -Be 'unknown'
+        $timeoutResult.Tools['Slow CLI'].CheckTimedOut | Should -Be $true
+        $timeoutResult.Errors[0] | Should -Be 'Slow CLI check timed out after 5s'
     }
 
     It 'merges a completed check result into shared state' {
@@ -147,11 +149,11 @@ Describe 'Parallel check orchestration' {
 
         Merge-ParallelCheckResult -CheckResult $checkResult
 
-        $results.Tools['Example CLI'].Installed | Should Be '1.0.0'
-        (Get-ToolState 'dotnet-sdk').ContainsKey('10.0.100') | Should Be $true
-        $results.Updates[0] | Should Be 'Example CLI'
-        $results.AvailableUpdates[0].Name | Should Be 'Example CLI'
-        (Get-ToolState 'npm-global-packages').UpdateCommand | Should Be 'npm update command'
+        $results.Tools['Example CLI'].Installed | Should -Be '1.0.0'
+        (Get-ToolState 'dotnet-sdk').ContainsKey('10.0.100') | Should -Be $true
+        $results.Updates[0] | Should -Be 'Example CLI'
+        $results.AvailableUpdates[0].Name | Should -Be 'Example CLI'
+        (Get-ToolState 'npm-global-packages').UpdateCommand | Should -Be 'npm update command'
     }
 
     It 'runs and merges a network-free check through the runspace pool' {
@@ -174,8 +176,8 @@ Describe 'Parallel check orchestration' {
 
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
 
-        $results.Tools['Synthetic CLI'].Installed | Should Be '1.0.0'
-        $results.Errors.Count | Should Be 0
+        $results.Tools['Synthetic CLI'].Installed | Should -Be '1.0.0'
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'stops an overlong check and merges its timeout marker' {
@@ -192,9 +194,9 @@ Describe 'Parallel check orchestration' {
 
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 1
 
-        $results.Tools['Slow CLI'].Installed | Should Be 'unknown'
-        $results.Tools['Slow CLI'].CheckTimedOut | Should Be $true
-        $results.Errors[0] | Should Be 'Slow CLI check timed out after 1s'
+        $results.Tools['Slow CLI'].Installed | Should -Be 'unknown'
+        $results.Tools['Slow CLI'].CheckTimedOut | Should -Be $true
+        $results.Errors[0] | Should -Be 'Slow CLI check timed out after 1s'
     }
 
     It 'merges checks in declaration order when they complete out of order' {
@@ -218,10 +220,10 @@ Describe 'Parallel check orchestration' {
 
         Invoke-ParallelChecks -Checks $checks -Total 2 -TimeoutSec 5
 
-        $results.Updates.Count | Should Be 2
-        $results.Updates[0] | Should Be 'First CLI'
-        $results.Updates[1] | Should Be 'Second CLI'
-        $results.Errors.Count | Should Be 0
+        $results.Updates.Count | Should -Be 2
+        $results.Updates[0] | Should -Be 'First CLI'
+        $results.Updates[1] | Should -Be 'Second CLI'
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'returns promptly after timing out a check blocked in <BlockingKind>' -TestCases @(
@@ -247,11 +249,11 @@ Describe 'Parallel check orchestration' {
             @{ Name = 'Healthy CLI'; Block = { $results.Tools['Healthy CLI'] = @{ Installed = '1.0.0'; Latest = '' } } }
         )
 
-        $clock.Elapsed.TotalSeconds | Should BeLessThan 6
-        $results.Tools['Blocked CLI'].CheckTimedOut | Should Be $true
-        $results.Tools['Healthy CLI'].Installed | Should Be '1.0.0'
-        $results.Errors.Count | Should Be 1
-        $results.Errors[0] | Should Be 'Blocked CLI check timed out after 2s'
+        $clock.Elapsed.TotalSeconds | Should -BeLessThan 6
+        $results.Tools['Blocked CLI'].CheckTimedOut | Should -Be $true
+        $results.Tools['Healthy CLI'].Installed | Should -Be '1.0.0'
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Be 'Blocked CLI check timed out after 2s'
     }
 
     It 'terminates the owned check process and native descendants and removes temporary files' {
@@ -281,13 +283,13 @@ Describe 'Parallel check orchestration' {
                 }
             )
 
-            $results.Tools['Native CLI'].CheckTimedOut | Should Be $true
+            $results.Tools['Native CLI'].CheckTimedOut | Should -Be $true
             foreach ($path in @($ownerPath, $childPath)) {
-                Test-Path -LiteralPath $path | Should Be $true
+                Test-Path -LiteralPath $path | Should -Be $true
                 $processId = [int](Get-Content -LiteralPath $path)
-                @(Get-Process -Id $processId -ErrorAction SilentlyContinue).Count | Should Be 0
+                @(Get-Process -Id $processId -ErrorAction SilentlyContinue).Count | Should -Be 0
             }
-            Test-Path -LiteralPath (Get-Content -LiteralPath $directoryPath) | Should Be $false
+            Test-Path -LiteralPath (Get-Content -LiteralPath $directoryPath) | Should -Be $false
         } finally {
             $toolsConfig.Remove('TimeoutTest')
             foreach ($path in @($ownerPath, $childPath)) {
@@ -316,8 +318,8 @@ Describe 'Parallel check orchestration' {
             }
         )
 
-        $results.Tools['Error CLI'].Installed | Should Be '1.0.0'
-        $results.Errors.Count | Should Be 1
-        $results.Errors[0] | Should Match 'Parallel check error \(job 0\): Synthetic worker error'
+        $results.Tools['Error CLI'].Installed | Should -Be '1.0.0'
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Match 'Parallel check error \(job 0\): Synthetic worker error'
     }
 }

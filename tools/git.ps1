@@ -5,6 +5,9 @@ function Compare-ToolVersions {
 
     $Version1 = $Version1 -replace '^v?(\d+\.\d+\.\d+)\.windows\.(\d+)$', '$1.$2'
     $Version2 = $Version2 -replace '^v?(\d+\.\d+\.\d+)\.windows\.(\d+)$', '$1.$2'
+    # WinGet omits the revision for the first Git for Windows build.
+    $Version1 = $Version1 -replace '^v?(\d+\.\d+\.\d+)\.1$', '$1'
+    $Version2 = $Version2 -replace '^v?(\d+\.\d+\.\d+)\.1$', '$1'
     Compare-SemanticVersions -Version1 $Version1 -Version2 $Version2
 }
 #endregion

@@ -1,6 +1,8 @@
 # Global npm package worker, parser, and refresh contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-npm-global-tests-absent.env')
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-npm-global-tests-absent.env')
+}
 
 Describe 'Global npm packages selected-only worker' {
     It 'runs alone with Installed=<Installed> and CheckOnly=<CheckOnly>' -TestCases @(
@@ -36,17 +38,17 @@ Describe 'Global npm packages selected-only worker' {
                 [PSCustomObject]@{ Ids = @($script:ToolDefinitions.Keys); Results = $results }
             }).AddArgument($scriptPath).AddArgument($selectionFile).AddArgument($CheckOnly).AddArgument($Installed)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids | Should Be 'npm-global-packages'
-            $observed[0].Results.ToolState['npm-global-packages'].Packages[0].Current | Should Be $Installed
-            $observed[0].Results.Tools['npm: example'].LatestCooldown | Should Be '1.5.0'
-            $observed[0].Results.Tools['npm: example'].LatestReleased | Should Be '2.0.0'
-            $observed[0].Results.AvailableUpdates.Count | Should Be $ActionCount
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids | Should -Be 'npm-global-packages'
+            $observed[0].Results.ToolState['npm-global-packages'].Packages[0].Current | Should -Be $Installed
+            $observed[0].Results.Tools['npm: example'].LatestCooldown | Should -Be '1.5.0'
+            $observed[0].Results.Tools['npm: example'].LatestReleased | Should -Be '2.0.0'
+            $observed[0].Results.AvailableUpdates.Count | Should -Be $ActionCount
             if ($ActionCount -gt 0) {
-                $observed[0].Results.AvailableUpdates[0].Command | Should Be 'npm install -g example@1.5.0 --loglevel=error'
+                $observed[0].Results.AvailableUpdates[0].Command | Should -Be 'npm install -g example@1.5.0 --loglevel=error'
             }
-            $observed[0].Results.Errors.Count | Should Be 0
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 }
@@ -61,10 +63,10 @@ Describe 'Global npm output parsing' {
             'npm -g install @scope/example@1.3.0 plain-package@2.1.0'
         )
         $parsed = ConvertFrom-NcuGlobalOutput -OutputLines $output
-        $parsed.Packages.Count | Should Be 2
-        $parsed.Packages[0].Name | Should Be '@scope/example'
-        $parsed.Packages[1].Latest | Should Be '2.1.0'
-        $parsed.InstallCommand | Should Be 'npm -g install @scope/example@1.3.0 plain-package@2.1.0 --loglevel=error'
+        $parsed.Packages.Count | Should -Be 2
+        $parsed.Packages[0].Name | Should -Be '@scope/example'
+        $parsed.Packages[1].Latest | Should -Be '2.1.0'
+        $parsed.InstallCommand | Should -Be 'npm -g install @scope/example@1.3.0 plain-package@2.1.0 --loglevel=error'
     }
 }
 
@@ -80,12 +82,12 @@ Describe 'Global npm package refresh' {
         $results.Tools['npm: example'] = @{ ToolId = 'npm-global-packages'; Installed = '1.0.0'; Latest = '2.0.0'; LatestCooldown = '2.0.0'; LatestReleased = '3.0.0' }
         $results.Updates = @('ncu global packages', 'Other CLI')
         $results.AvailableUpdates = @(@{ Name = 'npm: example'; ToolId = 'npm-global-packages' })
-        Refresh-ToolVersion -ToolName 'npm: example' | Should Be $true
-        (Get-ToolState 'npm-global-packages').Packages[0].Current | Should Be '2.0.0'
-        $results.Tools['npm: example'].Installed | Should Be '2.0.0'
-        $results.Tools['npm: example'].LatestCooldown | Should Be '2.0.0'
-        $results.Tools['npm: example'].LatestReleased | Should Be '3.0.0'
-        $results.Updates.Count | Should Be 1
-        $results.Updates[0] | Should Be 'Other CLI'
+        Refresh-ToolVersion -ToolName 'npm: example' | Should -Be $true
+        (Get-ToolState 'npm-global-packages').Packages[0].Current | Should -Be '2.0.0'
+        $results.Tools['npm: example'].Installed | Should -Be '2.0.0'
+        $results.Tools['npm: example'].LatestCooldown | Should -Be '2.0.0'
+        $results.Tools['npm: example'].LatestReleased | Should -Be '3.0.0'
+        $results.Updates.Count | Should -Be 1
+        $results.Updates[0] | Should -Be 'Other CLI'
     }
 }

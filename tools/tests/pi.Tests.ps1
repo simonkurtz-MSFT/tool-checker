@@ -1,10 +1,14 @@
 # Pi catalog and cooldown contracts, using synthetic metadata without installs or network calls.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+}
 
 Describe 'Pi npm support' {
-    $selectionFile = Join-Path $TestDrive 'pi-only.env'
-    Set-Content -LiteralPath $selectionFile -Value 'TOOL_CHECKER_TOOLS=pi'
-    . $scriptPath -EnvFile $selectionFile
+    BeforeAll {
+        $selectionFile = Join-Path $TestDrive 'pi-only.env'
+        Set-Content -LiteralPath $selectionFile -Value 'TOOL_CHECKER_TOOLS=pi'
+        . $scriptPath -EnvFile $selectionFile
+    }
 
     BeforeEach {
         $results = New-ToolCheckResults
@@ -33,39 +37,39 @@ Describe 'Pi npm support' {
     }
 
     It 'selects Pi alone with the shared npm framework and no source-build dispatch' {
-        $toolsConfig.Count | Should Be 1
+        $toolsConfig.Count | Should -Be 1
         $config = $toolsConfig.Pi
-        $config.Id | Should Be 'pi'
-        $config.CheckType | Should Be 'standard'
-        $config.ToolFile | Should BeNullOrEmpty
-        $script:ToolDefinitions.Count | Should Be 0
-        $script:PackageManagerDefinitions.Count | Should Be 1
-        $config.NpmPackageName | Should Be '@earendil-works/pi-coding-agent'
-        $config.UpdateCommand | Should Be 'npm install -g @earendil-works/pi-coding-agent@latest --loglevel=error'
+        $config.Id | Should -Be 'pi'
+        $config.CheckType | Should -Be 'standard'
+        $config.ToolFile | Should -BeNullOrEmpty
+        $script:ToolDefinitions.Count | Should -Be 0
+        $script:PackageManagerDefinitions.Count | Should -Be 1
+        $config.NpmPackageName | Should -Be '@earendil-works/pi-coding-agent'
+        $config.UpdateCommand | Should -Be 'npm install -g @earendil-works/pi-coding-agent@latest --loglevel=error'
         foreach ($command in $config.InstallCommands.Values) {
-            $command | Should Be 'npm install -g @earendil-works/pi-coding-agent@latest --loglevel=error'
+            $command | Should -Be 'npm install -g @earendil-works/pi-coding-agent@latest --loglevel=error'
         }
     }
 
     It 'pins updates to eight-full-day registry releases even when GitHub is newer' {
         Test-StandardTool -ToolName Pi
 
-        $results.Tools.Pi.Installed | Should Be '0.60.0'
-        $results.Tools.Pi.LatestCooldown | Should Be '0.62.0'
-        $results.Tools.Pi.LatestReleased | Should Be '0.64.0'
-        $results.AvailableUpdates.Count | Should Be 1
-        $results.AvailableUpdates[0].Version | Should Be '0.62.0'
-        $results.AvailableUpdates[0].Command | Should Be 'npm install -g @earendil-works/pi-coding-agent@0.62.0 --loglevel=error'
-        $results.AvailableUpdates[0].Executor | Should Be 'command'
-        Assert-MockCalled Get-GlobalNpmInstalledVersion 1 -Scope It -ParameterFilter { $PackageName -eq '@earendil-works/pi-coding-agent' }
+        $results.Tools.Pi.Installed | Should -Be '0.60.0'
+        $results.Tools.Pi.LatestCooldown | Should -Be '0.62.0'
+        $results.Tools.Pi.LatestReleased | Should -Be '0.64.0'
+        $results.AvailableUpdates.Count | Should -Be 1
+        $results.AvailableUpdates[0].Version | Should -Be '0.62.0'
+        $results.AvailableUpdates[0].Command | Should -Be 'npm install -g @earendil-works/pi-coding-agent@0.62.0 --loglevel=error'
+        $results.AvailableUpdates[0].Executor | Should -Be 'command'
+        Should -Invoke -CommandName Get-GlobalNpmInstalledVersion -Times 1 -Scope It -ParameterFilter { $PackageName -eq '@earendil-works/pi-coding-agent' }
     }
 
     It 'does not offer a downgrade or update when the safe release is already installed' {
         Mock Get-GlobalNpmInstalledVersion { '0.62.0' }
         Test-StandardTool -ToolName Pi
-        $results.Tools.Pi.LatestCooldown | Should Be '0.62.0'
-        $results.Tools.Pi.LatestReleased | Should Be '0.64.0'
-        $results.AvailableUpdates.Count | Should Be 0
+        $results.Tools.Pi.LatestCooldown | Should -Be '0.62.0'
+        $results.Tools.Pi.LatestReleased | Should -Be '0.64.0'
+        $results.AvailableUpdates.Count | Should -Be 0
     }
 
     It 'never uses GitHub as an actionable fallback when registry age is <Age>' -TestCases @(
@@ -94,36 +98,36 @@ Describe 'Pi npm support' {
             }
         }
         Test-StandardTool -ToolName Pi
-        $results.Tools.Pi.LatestCooldown | Should BeNullOrEmpty
-        $results.Tools.Pi.LatestReleased | Should Be '0.64.0'
-        $results.Tools.Pi.Installable | Should Be $false
-        $results.AvailableUpdates.Count | Should Be 0
-        $results.MaturityBlockedUpdates.Count | Should Be $(if ($Age -eq 'young') { 1 } else { 0 })
+        $results.Tools.Pi.LatestCooldown | Should -BeNullOrEmpty
+        $results.Tools.Pi.LatestReleased | Should -Be '0.64.0'
+        $results.Tools.Pi.Installable | Should -Be $false
+        $results.AvailableUpdates.Count | Should -Be 0
+        $results.MaturityBlockedUpdates.Count | Should -Be $(if ($Age -eq 'young') { 1 } else { 0 })
     }
 
     It 'uses the runtime cooldown override without making GitHub installable' {
         $script:ReleaseCooldownDays = 0
         $toolsConfig.Pi.CooldownDays = 0
         Test-StandardTool -ToolName Pi
-        $results.Tools.Pi.LatestCooldown | Should Be '0.63.0'
-        $results.Tools.Pi.LatestReleased | Should Be '0.64.0'
-        $results.AvailableUpdates[0].Command | Should Be 'npm install -g @earendil-works/pi-coding-agent@0.63.0 --loglevel=error'
+        $results.Tools.Pi.LatestCooldown | Should -Be '0.63.0'
+        $results.Tools.Pi.LatestReleased | Should -Be '0.64.0'
+        $results.AvailableUpdates[0].Command | Should -Be 'npm install -g @earendil-works/pi-coding-agent@0.63.0 --loglevel=error'
     }
 
     It 'falls back to the CLI version when global npm metadata is absent' {
         Mock Get-GlobalNpmInstalledVersion { $null }
         Test-StandardTool -ToolName Pi
-        $results.Tools.Pi.Installed | Should Be '0.60.0'
-        $results.ToolState.pi.InstalledVersionSource | Should Be 'command'
+        $results.Tools.Pi.Installed | Should -Be '0.60.0'
+        $results.ToolState.pi.InstalledVersionSource | Should -Be 'command'
     }
 
     It 'inventories Pi in check-only mode without requesting any release metadata' {
         $SkipUpdate = $true
         Test-StandardTool -ToolName Pi
-        $results.Tools.Pi.Installed | Should Be '0.60.0'
-        $results.Tools.Pi.Latest | Should BeNullOrEmpty
-        $results.AvailableUpdates.Count | Should Be 0
-        Assert-MockCalled Invoke-SafeApiRequest 0 -Scope It
+        $results.Tools.Pi.Installed | Should -Be '0.60.0'
+        $results.Tools.Pi.Latest | Should -BeNullOrEmpty
+        $results.AvailableUpdates.Count | Should -Be 0
+        Should -Invoke -CommandName Invoke-SafeApiRequest -Times 0 -Scope It
     }
 
     It 'preserves pinned registry updates in a selected-alone real worker' {
@@ -151,11 +155,11 @@ Describe 'Pi npm support' {
                 Test-StandardTool -ToolName Pi
             }
         })
-        $results.Errors.Count | Should Be 0
-        $results.Tools.Pi.LatestCooldown | Should Be '0.62.0'
-        $results.Tools.Pi.LatestReleased | Should Be '0.64.0'
-        $results.ToolState.pi.LatestVersionSource | Should Be 'npm.ps1'
-        $results.AvailableUpdates.Count | Should Be 1
-        $results.AvailableUpdates[0].Command | Should Be 'npm install -g @earendil-works/pi-coding-agent@0.62.0 --loglevel=error'
+        $results.Errors.Count | Should -Be 0
+        $results.Tools.Pi.LatestCooldown | Should -Be '0.62.0'
+        $results.Tools.Pi.LatestReleased | Should -Be '0.64.0'
+        $results.ToolState.pi.LatestVersionSource | Should -Be 'npm.ps1'
+        $results.AvailableUpdates.Count | Should -Be 1
+        $results.AvailableUpdates[0].Command | Should -Be 'npm install -g @earendil-works/pi-coding-agent@0.62.0 --loglevel=error'
     }
 }

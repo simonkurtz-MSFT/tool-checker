@@ -40,7 +40,7 @@ below the table: **Cooldown pending** includes the known release age, while
 **Release age unknown** indicates that the age could not be verified. These display
 statuses do not change update eligibility; undated sources retain their existing policy.
 
-For pnpm, npm-check-updates (`ncu`), Pi, and GitHub Copilot CLI, **Latest Released**
+For pnpm, npm-check-updates (`ncu`), and Pi, **Latest Released**
 comes from the upstream GitHub release endpoint, independently of the configured
 npm registry or proxy. **Latest Cooldown** and update commands still use versions
 available through that registry and never bypass it. This lets the table show a
@@ -48,6 +48,12 @@ new upstream release even when a registry mirror has not exposed it yet.
 An upstream lookup failure is reported as an error and `unknown`, not replaced by
 a possibly stale registry version. Catalog entries without an upstream endpoint
 and dynamically discovered global npm packages continue using their existing source.
+
+For GitHub Copilot CLI, **Installed** reflects `copilot --version`; npm package
+metadata can differ from the version the command runs. Release checks use GitHub
+releases, and updates use `copilot update stable`, not npm. This native updater
+selects the current stable release at execution time rather than a pinned version.
+Fresh installations still use npm; package inventory remains informational.
 
 Select **[D] Update / Install commands and Release Notes** to view commands and links
 as separate labeled lines for each tool, outside the table. Update commands retain
@@ -220,10 +226,13 @@ shadowed on `PATH`.
 
 ### Tests
 
-The characterization tests require Pester and run without invoking tool checks or update actions:
+The characterization tests require the Pester dependency described in
+[CONTRIBUTING.md](../CONTRIBUTING.md#before-you-start) and run without invoking
+tool checks or update actions:
 
 ```powershell
-Invoke-Pester -Script @('./infra/tests', './tools/tests')
+Import-Module Pester -RequiredVersion (Import-PowerShellDataFile ./RequiredResources.psd1).Pester.version
+Invoke-Pester -Path @('./infra/tests', './tools/tests')
 ```
 
 ### Tool selection and registry policy

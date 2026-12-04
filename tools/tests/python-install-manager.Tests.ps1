@@ -1,5 +1,7 @@
 # Python Install Manager selected-only worker contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+}
 
 Describe 'Python Install Manager selected-only worker' {
     It 'runs alone with CheckOnly=<CheckOnly>' -TestCases @(@{ CheckOnly = $false }, @{ CheckOnly = $true }) {
@@ -24,12 +26,12 @@ Describe 'Python Install Manager selected-only worker' {
                 [PSCustomObject]@{ Ids = @($script:ToolDefinitions.Keys); Results = $results }
             }).AddArgument($scriptPath).AddArgument($selectionFile).AddArgument($CheckOnly)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids | Should Be 'python-install-manager'
-            $observed[0].Results.Tools['Python Install Manager (py)'].Installed | Should Be '1.0.0'
-            $observed[0].Results.AvailableUpdates.Count | Should Be $(if ($CheckOnly) { 0 } else { 1 })
-            $observed[0].Results.Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids | Should -Be 'python-install-manager'
+            $observed[0].Results.Tools['Python Install Manager (py)'].Installed | Should -Be '1.0.0'
+            $observed[0].Results.AvailableUpdates.Count | Should -Be $(if ($CheckOnly) { 0 } else { 1 })
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 }

@@ -1,8 +1,13 @@
 # PowerShell selected-only worker contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+}
 
 Describe 'PowerShell selected-only worker' {
-    . $scriptPath -EnvFile (Join-Path $TestDrive 'absent.env') -CooldownDays 8
+    BeforeAll {
+        . $scriptPath -EnvFile (Join-Path $TestDrive 'absent.env') -CooldownDays 8
+    }
+
     BeforeEach {
         $results = New-ToolCheckResults
         $SkipUpdate = $false
@@ -29,17 +34,17 @@ Describe 'PowerShell selected-only worker' {
         }
         Invoke-ToolEntryPoint -ToolId 'powershell' -EntryPoint 'Test-Tool' -Arguments @{ Progress = '1/1' }
         foreach ($name in @('PowerShell', 'PowerShell Core')) {
-            $results.Tools[$name].LatestReleased | Should Be '99.0.0'
-            $results.Tools[$name].Installable | Should Be ([bool]$Actions)
+            $results.Tools[$name].LatestReleased | Should -Be '99.0.0'
+            $results.Tools[$name].Installable | Should -Be ([bool]$Actions)
             if ($Actions -eq 0) {
-                $results.Tools[$name].LatestCooldown | Should BeNullOrEmpty
-                Get-UpdateCommand -ToolName $name -Installed $results.Tools[$name].Installed -Latest '99.0.0' | Should Be ''
+                $results.Tools[$name].LatestCooldown | Should -BeNullOrEmpty
+                Get-UpdateCommand -ToolName $name -Installed $results.Tools[$name].Installed -Latest '99.0.0' | Should -Be ''
             }
         }
-        $results.AvailableUpdates.Count | Should Be $Actions
+        $results.AvailableUpdates.Count | Should -Be $Actions
         $menuActions = @(Get-AvailableActions)
-        $menuActions.Count | Should Be $Actions
-        if ($Actions) { $menuActions[0].Name | Should Be 'PowerShell' }
+        $menuActions.Count | Should -Be $Actions
+        if ($Actions) { $menuActions[0].Name | Should -Be 'PowerShell' }
     }
 
     It 'withholds menu actions after a young release crosses an isolated worker boundary' {
@@ -57,16 +62,16 @@ Describe 'PowerShell selected-only worker' {
 
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 10
 
-        $results.Errors.Count | Should Be 0
-        $results.Tools.Count | Should Be 2
+        $results.Errors.Count | Should -Be 0
+        $results.Tools.Count | Should -Be 2
         foreach ($name in @('PowerShell', 'PowerShell Core')) {
-            $results.Tools[$name].Installable | Should Be $false
-            $results.Tools[$name].LatestReleased | Should Be '99.0.0'
-            $results.Tools[$name].LatestCooldown | Should BeNullOrEmpty
+            $results.Tools[$name].Installable | Should -Be $false
+            $results.Tools[$name].LatestReleased | Should -Be '99.0.0'
+            $results.Tools[$name].LatestCooldown | Should -BeNullOrEmpty
         }
-        $results.Updates.Count | Should Be 0
-        $results.AvailableUpdates.Count | Should Be 0
-        @(Get-AvailableActions).Count | Should Be 0
+        $results.Updates.Count | Should -Be 0
+        $results.AvailableUpdates.Count | Should -Be 0
+        @(Get-AvailableActions).Count | Should -Be 0
     }
 
     It 'runs alone with CheckOnly=<CheckOnly>' -TestCases @(@{ CheckOnly = $false }, @{ CheckOnly = $true }) {
@@ -91,12 +96,12 @@ Describe 'PowerShell selected-only worker' {
                 [PSCustomObject]@{ Ids = @($script:ToolDefinitions.Keys); Results = $results }
             }).AddArgument($scriptPath).AddArgument($selectionFile).AddArgument($CheckOnly)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].Ids | Should Be 'powershell'
-            $observed[0].Results.Tools['PowerShell Core'].Installed | Should Be '1.0.0'
-            $observed[0].Results.AvailableUpdates.Count | Should Be $(if ($CheckOnly) { 0 } else { 1 })
-            $observed[0].Results.Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].Ids | Should -Be 'powershell'
+            $observed[0].Results.Tools['PowerShell Core'].Installed | Should -Be '1.0.0'
+            $observed[0].Results.AvailableUpdates.Count | Should -Be $(if ($CheckOnly) { 0 } else { 1 })
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 }

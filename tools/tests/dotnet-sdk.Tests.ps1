@@ -1,6 +1,8 @@
 # .NET SDK worker, refresh, inventory, and release-planning contracts.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-dotnet-tests-absent.env')
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) 'tool-checker-dotnet-tests-absent.env')
+}
 
 Describe '.NET SDK tool integration' {
     BeforeEach {
@@ -48,19 +50,19 @@ Describe '.NET SDK tool integration' {
                 }
             }).AddArgument($scriptPath).AddArgument($selectionFile)
             $observed = @($session.Invoke())
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].LoadedFiles.Count | Should Be 1
-            $observed[0].LoadedFiles[0] | Should Be 'dotnet-sdk.ps1'
-            $observed[0].EntryPoints -contains 'Test-Tool' | Should Be $true
-            $observed[0].EntryPoints -contains 'Refresh-ToolStatus' | Should Be $true
-            $observed[0].LeakedFunctions.Count | Should Be 0
-            $observed[0].WorkerDefinitions | Should Match 'function Get-DotNetSDKReleasePlan'
-            $observed[0].WorkerDefinitions | Should Not Match 'function Get-NodeReleasePlan'
-            $observed[0].Results.Tools['.NET SDK 8.0.301'].LatestReleased | Should Be '8.0.410'
-            $observed[0].Results.Tools['.NET SDK 8.0.301'].Installable | Should Be $false
-            $observed[0].Results.AvailableUpdates.Count | Should Be 0
-            $observed[0].Results.Errors.Count | Should Be 0
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].LoadedFiles.Count | Should -Be 1
+            $observed[0].LoadedFiles[0] | Should -Be 'dotnet-sdk.ps1'
+            $observed[0].EntryPoints -contains 'Test-Tool' | Should -Be $true
+            $observed[0].EntryPoints -contains 'Refresh-ToolStatus' | Should -Be $true
+            $observed[0].LeakedFunctions.Count | Should -Be 0
+            $observed[0].WorkerDefinitions | Should -Match 'function Get-DotNetSDKReleasePlan'
+            $observed[0].WorkerDefinitions | Should -Not -Match 'function Get-NodeReleasePlan'
+            $observed[0].Results.Tools['.NET SDK 8.0.301'].LatestReleased | Should -Be '8.0.410'
+            $observed[0].Results.Tools['.NET SDK 8.0.301'].Installable | Should -Be $false
+            $observed[0].Results.AvailableUpdates.Count | Should -Be 0
+            $observed[0].Results.Errors.Count | Should -Be 0
         } finally { $session.Dispose() }
     }
 
@@ -85,18 +87,18 @@ Describe '.NET SDK tool integration' {
             }
         })
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
-        (Get-ToolState 'dotnet-sdk').Count | Should Be 2
-        (Get-ToolState 'dotnet-sdk')['8.0.100'].HighestInstalled | Should Be '8.0.301'
-        $results.Tools['.NET SDK 8.0.100'].Latest | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.301'].Latest | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.301'].LatestCooldown | Should Be '8.0.410'
-        $results.Updates -contains '.NET SDK: 8.0.301 -> 8.0.410' | Should Be $true
-        $results.Updates -contains '.NET SDK: Major version 9 available' | Should Be $true
-        $results.AvailableUpdates.Count | Should Be 2
-        ($results.AvailableUpdates | Where-Object Type -eq 'winget').Command | Should Be 'winget upgrade Microsoft.DotNet.SDK.8 --silent'
-        ($results.AvailableUpdates | Where-Object Type -eq 'winget-new').Command | Should Be 'winget install Microsoft.DotNet.SDK.9 --silent'
-        $results.Errors.Count | Should Be 0
+        (Get-ToolState 'dotnet-sdk').Count | Should -Be 2
+        (Get-ToolState 'dotnet-sdk')['8.0.100'].HighestInstalled | Should -Be '8.0.301'
+        $results.Tools['.NET SDK 8.0.100'].Latest | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].Latest | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].LatestCooldown | Should -Be '8.0.410'
+        $results.Updates -contains '.NET SDK: 8.0.301 -> 8.0.410' | Should -Be $true
+        $results.Updates -contains '.NET SDK: Major version 9 available' | Should -Be $true
+        $results.AvailableUpdates.Count | Should -Be 2
+        ($results.AvailableUpdates | Where-Object Type -eq 'winget').Command | Should -Be 'winget upgrade Microsoft.DotNet.SDK.8 --silent'
+        ($results.AvailableUpdates | Where-Object Type -eq 'winget-new').Command | Should -Be 'winget install Microsoft.DotNet.SDK.9 --silent'
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'plans the WinGet Preview package for .NET 11 in a network-free worker' {
@@ -124,11 +126,11 @@ Describe '.NET SDK tool integration' {
             }
         })
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
-        $results.Tools['.NET SDK 11.0.100-rc.1.26425.100'].Latest | Should Be '11.0.100-rc.1.26425.128'
-        $results.Updates -contains '.NET SDK: 11.0.100-rc.1.26425.100 -> 11.0.100-rc.1.26425.128' | Should Be $true
+        $results.Tools['.NET SDK 11.0.100-rc.1.26425.100'].Latest | Should -Be '11.0.100-rc.1.26425.128'
+        $results.Updates -contains '.NET SDK: 11.0.100-rc.1.26425.100 -> 11.0.100-rc.1.26425.128' | Should -Be $true
         ($results.AvailableUpdates | Where-Object Name -eq '.NET SDK 11.0.100-rc.1.26425.100').Command |
-            Should Be 'winget upgrade Microsoft.DotNet.SDK.Preview --silent'
-        $results.Errors.Count | Should Be 0
+            Should -Be 'winget upgrade Microsoft.DotNet.SDK.Preview --silent'
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'plans a new .NET 11 install with the WinGet Preview package' {
@@ -156,9 +158,9 @@ Describe '.NET SDK tool integration' {
             }
         })
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
-        $results.Updates -contains '.NET SDK: Major version 11 available' | Should Be $true
-        ($results.AvailableUpdates | Where-Object Type -eq 'winget-new').Command | Should Be 'winget install Microsoft.DotNet.SDK.Preview --silent'
-        $results.Errors.Count | Should Be 0
+        $results.Updates -contains '.NET SDK: Major version 11 available' | Should -Be $true
+        ($results.AvailableUpdates | Where-Object Type -eq 'winget-new').Command | Should -Be 'winget install Microsoft.DotNet.SDK.Preview --silent'
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'preserves check-only inventory without release or package lookups in a worker' {
@@ -174,12 +176,12 @@ Describe '.NET SDK tool integration' {
             }
         })
         Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
-        (Get-ToolState 'dotnet-sdk').Count | Should Be 1
-        $results.Tools['.NET SDK 8.0.301'].Installed | Should Be '8.0.301'
-        $results.Tools['.NET SDK 8.0.301'].Latest | Should Be ''
-        $results.Updates.Count | Should Be 0
-        $results.AvailableUpdates.Count | Should Be 0
-        $results.Errors.Count | Should Be 0
+        (Get-ToolState 'dotnet-sdk').Count | Should -Be 1
+        $results.Tools['.NET SDK 8.0.301'].Installed | Should -Be '8.0.301'
+        $results.Tools['.NET SDK 8.0.301'].Latest | Should -Be ''
+        $results.Updates.Count | Should -Be 0
+        $results.AvailableUpdates.Count | Should -Be 0
+        $results.Errors.Count | Should -Be 0
     }
 
     It 'refreshes catalog and dynamic SDK rows and prunes only satisfied updates' {
@@ -201,18 +203,18 @@ Describe '.NET SDK tool integration' {
                 @{ Name = '.NET SDK 9 (new major version)' },
                 @{ Name = 'NodeJS' }
             )
-            Refresh-ToolVersion -ToolName $toolName | Should Be $true
-            $results.Tools.ContainsKey('.NET SDK 8.0.301') | Should Be $false
-            (Get-ToolState 'dotnet-sdk').ContainsKey('8.0.301') | Should Be $false
-            (Get-ToolState 'dotnet-sdk')['8.0.410'].HighestInstalled | Should Be '8.0.410'
-            $results.Tools['.NET SDK 8.0.410'].Latest | Should Be '8.0.410'
-            $results.Tools['NodeJS'].Installed | Should Be '22.1.0'
-            $results.Updates.Count | Should Be 2
-            $results.Updates -contains '.NET SDK: Major version 9 available' | Should Be $true
-            $results.Updates -contains 'NodeJS' | Should Be $true
-            $results.AvailableUpdates.Count | Should Be 2
-            $results.AvailableUpdates.Name -contains '.NET SDK 9 (new major version)' | Should Be $true
-            $results.AvailableUpdates.Name -contains 'NodeJS' | Should Be $true
+            Refresh-ToolVersion -ToolName $toolName | Should -Be $true
+            $results.Tools.ContainsKey('.NET SDK 8.0.301') | Should -Be $false
+            (Get-ToolState 'dotnet-sdk').ContainsKey('8.0.301') | Should -Be $false
+            (Get-ToolState 'dotnet-sdk')['8.0.410'].HighestInstalled | Should -Be '8.0.410'
+            $results.Tools['.NET SDK 8.0.410'].Latest | Should -Be '8.0.410'
+            $results.Tools['NodeJS'].Installed | Should -Be '22.1.0'
+            $results.Updates.Count | Should -Be 2
+            $results.Updates -contains '.NET SDK: Major version 9 available' | Should -Be $true
+            $results.Updates -contains 'NodeJS' | Should -Be $true
+            $results.AvailableUpdates.Count | Should -Be 2
+            $results.AvailableUpdates.Name -contains '.NET SDK 9 (new major version)' | Should -Be $true
+            $results.AvailableUpdates.Name -contains 'NodeJS' | Should -Be $true
         }
     }
 
@@ -221,15 +223,18 @@ Describe '.NET SDK tool integration' {
         Mock Test-CommandExists { $true }
         Mock Invoke-RestMethod { throw 'Synthetic offline response' }
         $results.Tools['.NET SDK 8.0.301'] = @{ ToolId = 'dotnet-sdk'; Installed = '8.0.301'; Latest = '8.0.410' }
-        Refresh-ToolVersion -ToolName '.NET SDK 8.0.301' | Should Be $true
-        (Get-ToolState 'dotnet-sdk').Count | Should Be 1
-        $results.Tools['.NET SDK 8.0.410'].Installed | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.410'].Latest | Should Be '8.0.410'
+        Refresh-ToolVersion -ToolName '.NET SDK 8.0.301' | Should -Be $true
+        (Get-ToolState 'dotnet-sdk').Count | Should -Be 1
+        $results.Tools['.NET SDK 8.0.410'].Installed | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.410'].Latest | Should -Be '8.0.410'
     }
 }
 
 Describe '.NET SDK release cooldown' {
-    function dotnet { }
+    BeforeAll {
+        function dotnet { }
+    }
+
     BeforeEach {
         . (Join-Path (Split-Path -Parent $scriptPath) 'tools\dotnet-sdk.ps1')
         $previousResults = $results
@@ -269,16 +274,16 @@ Describe '.NET SDK release cooldown' {
 
         foreach ($version in @('8.0.100', '8.0.301')) {
             $row = $results.Tools[".NET SDK $version"]
-            $row.Latest | Should Be '8.0.410'
-            $row.LatestReleased | Should Be '8.0.410'
-            $row.Installable | Should Be $Eligible
-            $row.LatestCooldown | Should Be $(if ($Eligible) { '8.0.410' } else { $null })
-            (Get-ToolState 'dotnet-sdk')[$version].Installable | Should Be $Eligible
+            $row.Latest | Should -Be '8.0.410'
+            $row.LatestReleased | Should -Be '8.0.410'
+            $row.Installable | Should -Be $Eligible
+            $row.LatestCooldown | Should -Be $(if ($Eligible) { '8.0.410' } else { $null })
+            (Get-ToolState 'dotnet-sdk')[$version].Installable | Should -Be $Eligible
         }
-        $results.Updates.Count | Should Be $(if ($Eligible) { 1 } else { 0 })
-        $results.AvailableUpdates.Count | Should Be $(if ($Eligible) { 1 } else { 0 })
-        if ($Eligible) { $results.AvailableUpdates[0].Version | Should Be '8.0.410' }
-        else { $results.MaturityBlockedUpdates.Count | Should Be 2 }
+        $results.Updates.Count | Should -Be $(if ($Eligible) { 1 } else { 0 })
+        $results.AvailableUpdates.Count | Should -Be $(if ($Eligible) { 1 } else { 0 })
+        if ($Eligible) { $results.AvailableUpdates[0].Version | Should -Be '8.0.410' }
+        else { $results.MaturityBlockedUpdates.Count | Should -Be 2 }
     }
 
     It 'does not apply the upstream latest SDK date to a lagging WinGet candidate' {
@@ -296,10 +301,10 @@ Describe '.NET SDK release cooldown' {
 
         Test-Tool 6>$null
 
-        $results.Tools['.NET SDK 8.0.301'].Latest | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should BeNullOrEmpty
-        $results.MaturityBlockedUpdates.Count | Should Be 0
-        $results.AvailableUpdates[0].Version | Should Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].Latest | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should -BeNullOrEmpty
+        $results.MaturityBlockedUpdates.Count | Should -Be 0
+        $results.AvailableUpdates[0].Version | Should -Be '8.0.410'
     }
 
     It 'uses the checked WinGet candidate date when its upstream channel is newer' {
@@ -318,10 +323,10 @@ Describe '.NET SDK release cooldown' {
 
         Test-Tool 6>$null
 
-        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should Be '8.0.410'
-        $results.Tools['.NET SDK 8.0.301'].Installable | Should Be $false
-        $results.Updates.Count | Should Be 0
-        $results.AvailableUpdates.Count | Should Be 0
+        $results.Tools['.NET SDK 8.0.301'].LatestReleased | Should -Be '8.0.410'
+        $results.Tools['.NET SDK 8.0.301'].Installable | Should -Be $false
+        $results.Updates.Count | Should -Be 0
+        $results.AvailableUpdates.Count | Should -Be 0
     }
 
     It 'blocks a young go-live new major even when another SDK has an eligible patch' {
@@ -341,10 +346,10 @@ Describe '.NET SDK release cooldown' {
 
         Test-Tool 6>$null
 
-        $results.Updates -contains '.NET SDK: Major version 11 available' | Should Be $false
-        $results.AvailableUpdates.Count | Should Be 1
-        $results.AvailableUpdates[0].Type | Should Be 'winget'
-        $results.Tools['.NET SDK 11 (new major version)'].Installable | Should Be $false
+        $results.Updates -contains '.NET SDK: Major version 11 available' | Should -Be $false
+        $results.AvailableUpdates.Count | Should -Be 1
+        $results.AvailableUpdates[0].Type | Should -Be 'winget'
+        $results.Tools['.NET SDK 11 (new major version)'].Installable | Should -Be $false
     }
 
     It 'retains the checked candidate and its release fields after refreshing installed SDKs' {
@@ -366,12 +371,12 @@ Describe '.NET SDK release cooldown' {
         Refresh-ToolStatus
 
         $row = $results.Tools['.NET SDK 8.0.410']
-        $row.Installed | Should Be '8.0.410'
-        $row.Latest | Should Be '8.0.411'
-        $row.LatestReleased | Should Be '8.0.411'
-        $row.LatestCooldown | Should BeNullOrEmpty
-        $row.Installable | Should Be $false
-        (Get-ToolState 'dotnet-sdk')['8.0.410'].AgeDays | Should Be 2
+        $row.Installed | Should -Be '8.0.410'
+        $row.Latest | Should -Be '8.0.411'
+        $row.LatestReleased | Should -Be '8.0.411'
+        $row.LatestCooldown | Should -BeNullOrEmpty
+        $row.Installable | Should -Be $false
+        (Get-ToolState 'dotnet-sdk')['8.0.410'].AgeDays | Should -Be 2
     }
 }
 
@@ -386,8 +391,8 @@ Describe '.NET SDK release planning' {
         $inventory = Get-DotNetSDKInventory -SdkRecords $records -LatestSdkByChannel @{
             '10.0' = @{ LatestSdk = '10.0.101'; SupportPhase = 'active' }
         }
-        $inventory.DotNetSDKs['10.0.100'].HighestInstalled | Should Be '10.0.100'
-        $inventory.Tools['.NET SDK 10.0.100'].Covered | Should Be $false
+        $inventory.DotNetSDKs['10.0.100'].HighestInstalled | Should -Be '10.0.100'
+        $inventory.Tools['.NET SDK 10.0.100'].Covered | Should -Be $false
     }
 
     It 'parses SDK list output and annotates every row from its channel' {
@@ -399,12 +404,12 @@ Describe '.NET SDK release planning' {
         $inventory = Get-DotNetSDKInventory -SdkRecords $records -LatestSdkByChannel @{
             '8.0' = @{ LatestSdk = '8.0.410'; SupportPhase = 'active' }
         }
-        $records.Count | Should Be 2
-        $records[0].Path | Should Be 'C:\Program Files\dotnet\sdk'
-        $inventory.ByMajor['8'].Count | Should Be 2
-        $inventory.DotNetSDKs['8.0.100'].Latest | Should Be '8.0.410'
-        $inventory.DotNetSDKs['8.0.100'].HighestInstalled | Should Be '8.0.301'
-        $inventory.Tools['.NET SDK 8.0.301'].Latest | Should Be '8.0.410'
+        $records.Count | Should -Be 2
+        $records[0].Path | Should -Be 'C:\Program Files\dotnet\sdk'
+        $inventory.ByMajor['8'].Count | Should -Be 2
+        $inventory.DotNetSDKs['8.0.100'].Latest | Should -Be '8.0.410'
+        $inventory.DotNetSDKs['8.0.100'].HighestInstalled | Should -Be '8.0.301'
+        $inventory.Tools['.NET SDK 8.0.301'].Latest | Should -Be '8.0.410'
     }
 
     It 'prefers an orchestrator-provided latest version for a major' {
@@ -412,7 +417,7 @@ Describe '.NET SDK release planning' {
         $inventory = Get-DotNetSDKInventory -SdkRecords $records `
             -LatestSdkByChannel @{ '9.0' = @{ LatestSdk = '9.0.200' } } `
             -LatestSdkByMajor @{ '9' = '9.0.203' }
-        $inventory.DotNetSDKs['9.0.100'].Latest | Should Be '9.0.203'
+        $inventory.DotNetSDKs['9.0.100'].Latest | Should -Be '9.0.203'
     }
 
     It 'groups installed SDKs and returns newer supported production majors' {
@@ -424,11 +429,11 @@ Describe '.NET SDK release planning' {
             [PSCustomObject]@{ 'channel-version' = '7.0'; 'latest-sdk' = '7.0.410'; 'support-phase' = 'eol' }
         ) }
         $plan = Get-DotNetSDKReleasePlan -InstalledVersions @('8.0.100', '8.0.301', '9.0.100') -ReleasesIndex $index
-        $plan.ByMajor['8'].Count | Should Be 2
-        $plan.LatestSdkByChannel['9.0'].LatestSdk | Should Be '9.0.203'
-        $plan.LatestSdkByChannel.ContainsKey('11.0') | Should Be $false
-        $plan.NewerMajors.Count | Should Be 1
-        $plan.NewerMajors[0] | Should Be 10
+        $plan.ByMajor['8'].Count | Should -Be 2
+        $plan.LatestSdkByChannel['9.0'].LatestSdk | Should -Be '9.0.203'
+        $plan.LatestSdkByChannel.ContainsKey('11.0') | Should -Be $false
+        $plan.NewerMajors.Count | Should -Be 1
+        $plan.NewerMajors[0] | Should -Be 10
     }
 
     It 'offers a go-live channel as a newer major using the WinGet Preview package' {
@@ -438,11 +443,11 @@ Describe '.NET SDK release planning' {
             [PSCustomObject]@{ 'channel-version' = '9.0'; 'latest-sdk' = '9.0.318'; 'support-phase' = 'maintenance' }
         ) }
         $plan = Get-DotNetSDKReleasePlan -InstalledVersions @('10.0.401') -ReleasesIndex $index
-        $plan.LatestSdkByChannel['11.0'].LatestSdk | Should Be '11.0.100-rc.1.26425.128'
-        $plan.NewerMajors.Count | Should Be 1
-        $plan.NewerMajors[0] | Should Be 11
-        $plan.WingetPackageIds['11'] | Should Be 'Microsoft.DotNet.SDK.Preview'
-        $plan.WingetPackageIds['10'] | Should Be 'Microsoft.DotNet.SDK.10'
+        $plan.LatestSdkByChannel['11.0'].LatestSdk | Should -Be '11.0.100-rc.1.26425.128'
+        $plan.NewerMajors.Count | Should -Be 1
+        $plan.NewerMajors[0] | Should -Be 11
+        $plan.WingetPackageIds['11'] | Should -Be 'Microsoft.DotNet.SDK.Preview'
+        $plan.WingetPackageIds['10'] | Should -Be 'Microsoft.DotNet.SDK.10'
     }
 
     It 'switches to the numbered WinGet package once .NET 11 is generally available' {
@@ -451,8 +456,8 @@ Describe '.NET SDK release planning' {
             [PSCustomObject]@{ 'channel-version' = '10.0'; 'latest-sdk' = '10.0.401'; 'support-phase' = 'active' }
         ) }
         $plan = Get-DotNetSDKReleasePlan -InstalledVersions @('10.0.401') -ReleasesIndex $index
-        $plan.WingetPackageIds['11'] | Should Be 'Microsoft.DotNet.SDK.11'
-        $plan.NewerMajors[0] | Should Be 11
+        $plan.WingetPackageIds['11'] | Should -Be 'Microsoft.DotNet.SDK.11'
+        $plan.NewerMajors[0] | Should -Be 11
     }
 
     It 'allows an installed preview channel when prereleases are enabled' {
@@ -461,7 +466,7 @@ Describe '.NET SDK release planning' {
             [PSCustomObject]@{ 'channel-version' = '10.0'; 'latest-sdk' = '10.0.101'; 'support-phase' = 'active' }
         ) }
         $plan = Get-DotNetSDKReleasePlan -InstalledVersions @('11.0.100-preview.1') -ReleasesIndex $index -ProductionReleasesOnly $false
-        $plan.LatestSdkByChannel.ContainsKey('11.0') | Should Be $true
-        $plan.NewerMajors.Count | Should Be 0
+        $plan.LatestSdkByChannel.ContainsKey('11.0') | Should -Be $true
+        $plan.NewerMajors.Count | Should -Be 0
     }
 }

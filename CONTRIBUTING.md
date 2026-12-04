@@ -5,12 +5,18 @@ predictable, and usable on the platforms they claim to support.
 
 ## Before you start
 
-- Use PowerShell 7 or later.
-- Install [Pester](https://pester.dev/) to run the test suite.
+- Use PowerShell 7 or later to run Tool Checker. The test suite requires
+  PowerShell 7.4 or later and [Pester](https://pester.dev/) 6.2.0.
 - Do not include credentials, private registry URLs, or other secrets in issues,
   tests, configuration, or command output.
 - Open a Tool Catalog Addition issue before adding a new tool so its release
   source, platform support, and update behavior can be reviewed.
+
+Install the pinned test dependency from a registered PowerShell repository:
+
+```powershell
+Install-PSResource -RequiredResourceFile ./RequiredResources.psd1 -Scope CurrentUser
+```
 
 ## Add a tool catalog entry
 
@@ -192,8 +198,10 @@ Keep cross-tool npm release metadata helpers in [infra/PackageManagers/npm.ps1](
 `PackageManagerFiles`. In particular, a pnpm-only selection must not depend on the global npm tool file.
 An npm-managed tool can opt into `InstalledVersionPackageManager: "npm.ps1"` to
 read its exact global package version during discovery and refresh, falling back
-to its CLI parser when npm metadata is unavailable. Copilot uses this to retain
-package revisions that can differ from its CLI banner; pnpm keeps its active-command source.
+to its CLI parser when npm metadata is unavailable. Copilot CLI and pnpm use
+the active command instead, because package metadata can differ from what runs.
+Copilot checks GitHub releases and updates through `copilot update stable`;
+npm remains its fresh-install mechanism and read-only package inventory source.
 Catalog tools with `NpmPackageName` can separately opt into
 `InstallationsPackageManager: "npm.ps1"` to discover global npm and pnpm copies.
 Standard checks (including check-only) and refresh store `Installations` and
@@ -428,7 +436,8 @@ and worker definition closure.
 Run the automated tests from the repository root:
 
 ```powershell
-Invoke-Pester -Script @('./infra/tests', './tools/tests')
+Import-Module Pester -RequiredVersion (Import-PowerShellDataFile ./RequiredResources.psd1).Pester.version
+Invoke-Pester -Path @('./infra/tests', './tools/tests')
 ```
 
 Confirm that the catalog remains valid JSON:

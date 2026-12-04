@@ -1,7 +1,9 @@
 # Tool-file resolution, registration, and entry-point dispatch contracts. Isolated
 # sessions and synthetic definitions verify selection and scope isolation without real checks.
-$scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
-. $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "runtime-tests-$([guid]::NewGuid()).env")
+BeforeAll {
+    $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
+    . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "runtime-tests-$([guid]::NewGuid()).env")
+}
 
 Describe 'Tool definition loading' {
     It 'resolves only explicitly declared enabled tool files without inferring filenames from IDs' {
@@ -18,24 +20,24 @@ Describe 'Tool definition loading' {
 
         $files = @(Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory $directory)
 
-        $files.Count | Should Be 1
-        $files[0].Name | Should Be 'nodejs.ps1'
-        $files[0].Id | Should Be 'different-id'
+        $files.Count | Should -Be 1
+        $files[0].Name | Should -Be 'nodejs.ps1'
+        $files[0].Id | Should -Be 'different-id'
         $configuration.NodeJS.Enabled = $false
-        @(Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory $directory).Count | Should Be 0
+        @(Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory $directory).Count | Should -Be 0
     }
 
     It 'does not require a Tools directory for selected tools without specialized files' {
         $configuration = @{ Git = @{ Id = 'git'; Enabled = $true } }
 
-        @(Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory (Join-Path $TestDrive 'absent')).Count | Should Be 0
+        @(Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory (Join-Path $TestDrive 'absent')).Count | Should -Be 0
     }
 
     It 'rejects missing declared files instead of silently falling back' {
         $configuration = @{ Probe = @{ Id = 'probe'; Enabled = $true; ToolFile = 'missing.ps1' } }
 
         { Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory $TestDrive } |
-            Should Throw "Tool file 'missing.ps1' configured for 'probe' was not found in tools/."
+            Should -Throw "*Tool file 'missing.ps1' configured for 'probe' was not found in tools/.*"
     }
 
     It 'rejects invalid paths and the template as declared tool filenames' {
@@ -43,7 +45,7 @@ Describe 'Tool definition loading' {
             $configuration = @{ Probe = @{ Id = 'probe'; Enabled = $true; ToolFile = $fileName } }
 
             { Get-ToolDefinitionFiles -ToolsConfiguration $configuration -Directory $TestDrive } |
-                Should Throw "Tool 'probe' requires ToolFile to be a .ps1 filename directly under tools/."
+                Should -Throw "*Tool 'probe' requires ToolFile to be a .ps1 filename directly under tools/.*"
         }
     }
 
@@ -78,12 +80,12 @@ Describe 'Tool definition loading' {
             }).AddArgument((Join-Path $directory 'tool-checker.ps1')).AddArgument($selectionFile)
             $observed = @($session.Invoke())
 
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].RegistryIds.Count | Should Be 1
-            $observed[0].RegistryIds[0] | Should Be 'probe-node'
-            $observed[0].LoadedFile | Should Be 'node-runtime.ps1'
-            $observed[0].Installed | Should Be 'v22.1.0'
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].RegistryIds.Count | Should -Be 1
+            $observed[0].RegistryIds[0] | Should -Be 'probe-node'
+            $observed[0].LoadedFile | Should -Be 'node-runtime.ps1'
+            $observed[0].Installed | Should -Be 'v22.1.0'
         } finally {
             $session.Dispose()
         }
@@ -107,13 +109,13 @@ Describe 'Tool definition loading' {
             }).AddArgument($scriptPath).AddArgument($selectionFile)
             $observed = @($session.Invoke())
 
-            $session.HadErrors | Should Be $false
-            $observed.Count | Should Be 1
-            $observed[0].LoadedCount | Should Be 0
-            $observed[0].HasNodeChecker | Should Be $false
-            $observed[0].HasDotNetChecker | Should Be $false
-            $observed[0].HasNodeUpdater | Should Be $false
-            $observed[0].WorkerDefinitions | Should Not Match 'function (Test-Tool|Get-NodeReleasePlan|Invoke-ToolUpdate|ConvertFrom-DotNetSDKList|Get-DotNetSDKInventory|Get-DotNetSDKReleasePlan|Refresh-ToolStatus)\s*\{'
+            $session.HadErrors | Should -Be $false
+            $observed.Count | Should -Be 1
+            $observed[0].LoadedCount | Should -Be 0
+            $observed[0].HasNodeChecker | Should -Be $false
+            $observed[0].HasDotNetChecker | Should -Be $false
+            $observed[0].HasNodeUpdater | Should -Be $false
+            $observed[0].WorkerDefinitions | Should -Not -Match 'function (Test-Tool|Get-NodeReleasePlan|Invoke-ToolUpdate|ConvertFrom-DotNetSDKList|Get-DotNetSDKInventory|Get-DotNetSDKReleasePlan|Refresh-ToolStatus)\s*\{'
         } finally {
             $session.Dispose()
         }
@@ -121,10 +123,10 @@ Describe 'Tool definition loading' {
 
     It 'registers Node.js functions without exposing them in the caller scope' {
         foreach ($functionName in @('Get-NodeReleasePlan', 'Test-Tool', 'Invoke-ToolUpdate')) {
-            $script:ToolDefinitions['nodejs'].ContainsKey($functionName) | Should Be $true
-            [bool](Get-Command -CommandType Function | Where-Object Name -eq $functionName) | Should Be $false
+            $script:ToolDefinitions['nodejs'].ContainsKey($functionName) | Should -Be $true
+            [bool](Get-Command -CommandType Function | Where-Object Name -eq $functionName) | Should -Be $false
         }
-        @($script:ToolDefinitionFiles.Name) -contains '_tool-template.ps1' | Should Be $false
+        @($script:ToolDefinitionFiles.Name) -contains '_tool-template.ps1' | Should -Be $false
     }
 
     It 'isolates identical entry points and private helpers across tools and workers' {
@@ -142,10 +144,10 @@ Describe 'Tool definition loading' {
         }
         $results = New-ToolCheckResults
         try {
-            Invoke-ToolEntryPoint -ToolId 'probe-a' -EntryPoint 'Test-Tool' | Should Be 'first'
-            Invoke-ToolEntryPoint -ToolId 'probe-b' -EntryPoint 'Test-Tool' | Should Be 'second'
-            Invoke-ToolEntryPoint -ToolId 'probe-a' -EntryPoint 'Test-Tool' | Should Be 'first'
-            [bool](Get-Command -CommandType Function | Where-Object Name -in @('Test-Tool', 'Get-ProbeValue')) | Should Be $false
+            Invoke-ToolEntryPoint -ToolId 'probe-a' -EntryPoint 'Test-Tool' | Should -Be 'first'
+            Invoke-ToolEntryPoint -ToolId 'probe-b' -EntryPoint 'Test-Tool' | Should -Be 'second'
+            Invoke-ToolEntryPoint -ToolId 'probe-a' -EntryPoint 'Test-Tool' | Should -Be 'first'
+            [bool](Get-Command -CommandType Function | Where-Object Name -in @('Test-Tool', 'Get-ProbeValue')) | Should -Be $false
 
             $checks = @(@{
                 Name = 'Probe'
@@ -159,9 +161,9 @@ Describe 'Tool definition loading' {
                 }
             })
             Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
-            $results.Tools['Probe'].Installed | Should Be 'first'
-            $results.Tools['Probe'].Latest | Should Be 'second'
-            $results.Errors.Count | Should Be 0
+            $results.Tools['Probe'].Installed | Should -Be 'first'
+            $results.Tools['Probe'].Latest | Should -Be 'second'
+            $results.Errors.Count | Should -Be 0
         } finally {
             $script:ToolDefinitions = $previousDefinitions
             $results = $previousResults
@@ -171,9 +173,9 @@ Describe 'Tool definition loading' {
     It 'rejects absent entry points instead of falling back to caller functions' {
         function Invoke-ToolInstall { throw 'Must not reach caller function' }
         { Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Invoke-ToolInstall' } |
-            Should Throw "Tool 'nodejs' does not define entry point 'Invoke-ToolInstall'."
+            Should -Throw "*Tool 'nodejs' does not define entry point 'Invoke-ToolInstall'.*"
         { Invoke-ToolEntryPoint -ToolId 'unselected' -EntryPoint 'Test-Tool' } |
-            Should Throw "Tool 'unselected' does not define entry point 'Test-Tool'."
+            Should -Throw "*Tool 'unselected' does not define entry point 'Test-Tool'.*"
     }
 
     It 'keeps all tool files including the template definition-only and syntactically valid' {
@@ -181,10 +183,10 @@ Describe 'Tool definition loading' {
         foreach ($toolFile in Get-ChildItem -LiteralPath $toolDirectory -Filter '*.ps1' -File) {
             $parseErrors = $null
             $toolAst = [System.Management.Automation.Language.Parser]::ParseFile($toolFile.FullName, [ref]$null, [ref]$parseErrors)
-            @($parseErrors).Count | Should Be 0
+            @($parseErrors).Count | Should -Be 0
             @($toolAst.EndBlock.Statements | Where-Object {
                 $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst]
-            }).Count | Should Be 0
+            }).Count | Should -Be 0
         }
     }
 
@@ -193,16 +195,16 @@ Describe 'Tool definition loading' {
         foreach ($toolFile in Get-ChildItem -LiteralPath $toolDirectory -Filter '*.ps1' -File) {
             $content = Get-Content -LiteralPath $toolFile.FullName -Raw
             $regions = [regex]::Matches($content, '(?ms)^#region (Public entry points|Private helpers)\r?\n(.*?)^#endregion')
-            $regions.Count | Should Be 2
+            $regions.Count | Should -Be 2
             $ast = [System.Management.Automation.Language.Parser]::ParseInput($content, [ref]$null, [ref]$null)
             foreach ($definition in $ast.EndBlock.Statements) {
                 $region = @($regions | Where-Object {
                     $definition.Extent.StartOffset -ge $_.Groups[2].Index -and
                     $definition.Extent.EndOffset -le ($_.Groups[2].Index + $_.Groups[2].Length)
                 })
-                $region.Count | Should Be 1
+                $region.Count | Should -Be 1
                 if ($region[0].Groups[1].Value -eq 'Public entry points') {
-                    $definition.Name | Should Match '^(Test-Tool|Refresh-ToolStatus|Invoke-Tool(Install|Update)|Get-ToolOutcome|Compare-ToolVersions)$'
+                    $definition.Name | Should -Match '^(Test-Tool|Refresh-ToolStatus|Invoke-Tool(Install|Update)|Get-ToolOutcome|Compare-ToolVersions)$'
                 }
             }
         }
@@ -211,10 +213,10 @@ Describe 'Tool definition loading' {
     It 'includes tool-local helpers in worker definitions but excludes the template' {
         $functionBlock = Get-ParallelCheckFunctionBlock
 
-        $functionBlock | Should Match 'function Get-NodeReleasePlan'
-        $functionBlock | Should Match 'function Test-Tool'
-        $functionBlock | Should Match 'function Invoke-ToolUpdate'
-        $functionBlock | Should Not Match 'Implement the tool-specific check before registering this file'
+        $functionBlock | Should -Match 'function Get-NodeReleasePlan'
+        $functionBlock | Should -Match 'function Test-Tool'
+        $functionBlock | Should -Match 'function Invoke-ToolUpdate'
+        $functionBlock | Should -Not -Match 'Implement the tool-specific check before registering this file'
     }
 }
 
@@ -304,12 +306,12 @@ function Refresh-ToolStatus { param([string]$ToolName) Test-Tool }
     It 'installs and updates each synthetic tool once and exits successfully without input' {
         $observed = Invoke-UnattendedTestProcess
 
-        $observed.ExitCode | Should Be 0
+        $observed.ExitCode | Should -Be 0
         foreach ($id in @('first', 'second', 'missing')) {
-            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should Be 1
+            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should -Be 1
         }
-        $observed.Output | Should Match 'Installing missing: synthetic install'
-        $observed.Output | Should Not Match 'Press Enter|Select option:|Select tools|Unattended run failed'
+        $observed.Output | Should -Match 'Installing missing: synthetic install'
+        $observed.Output | Should -Not -Match 'Press Enter|Select option:|Select tools|Unattended run failed'
     }
 
     It 'finishes remaining actions after failure and exits nonzero without waiting or retrying' {
@@ -318,12 +320,12 @@ function Refresh-ToolStatus { param([string]$ToolName) Test-Tool }
 
         $observed = Invoke-UnattendedTestProcess
 
-        $observed.ExitCode | Should Be 1
-        $observed.Output | Should Match 'Failed: first.*Exit code: 7'
-        $observed.Output | Should Match 'Unattended run failed:'
-        $observed.Output | Should Not Match 'Press Enter|Select option:'
+        $observed.ExitCode | Should -Be 1
+        $observed.Output | Should -Match 'Failed: first.*Exit code: 7'
+        $observed.Output | Should -Match 'Unattended run failed:'
+        $observed.Output | Should -Not -Match 'Press Enter|Select option:'
         foreach ($id in @('first', 'second', 'missing')) {
-            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should Be 1
+            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should -Be 1
         }
     }
 
@@ -333,10 +335,10 @@ function Refresh-ToolStatus { param([string]$ToolName) Test-Tool }
 
         $observed = Invoke-UnattendedTestProcess
 
-        $observed.ExitCode | Should Be 1
-        Test-Path -LiteralPath $catalog.tools.first.AttemptFile | Should Be $false
+        $observed.ExitCode | Should -Be 1
+        Test-Path -LiteralPath $catalog.tools.first.AttemptFile | Should -Be $false
         foreach ($id in @('second', 'missing')) {
-            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should Be 1
+            @(Get-Content -LiteralPath $catalog.tools[$id].AttemptFile).Count | Should -Be 1
         }
     }
 
@@ -345,11 +347,11 @@ function Refresh-ToolStatus { param([string]$ToolName) Test-Tool }
 
         $observed = Invoke-UnattendedTestProcess -EnvironmentFile $missingEnv
 
-        $observed.ExitCode | Should Be 1
-        $observed.Output | Should Match 'Unattended mode requires an existing environment file'
-        $observed.Output | Should Not Match 'Press Enter|Select option:|Select tools'
-        Test-Path -LiteralPath $missingEnv | Should Be $false
-        @(Get-ChildItem -LiteralPath $appRoot -Filter '*.attempts').Count | Should Be 0
+        $observed.ExitCode | Should -Be 1
+        $observed.Output | Should -Match 'Unattended mode requires an existing environment file'
+        $observed.Output | Should -Not -Match 'Press Enter|Select option:|Select tools'
+        Test-Path -LiteralPath $missingEnv | Should -Be $false
+        @(Get-ChildItem -LiteralPath $appRoot -Filter '*.attempts').Count | Should -Be 0
     }
 
     It 'rejects the conflicting <Option> option without running actions' -TestCases @(
@@ -359,15 +361,15 @@ function Refresh-ToolStatus { param([string]$ToolName) Test-Tool }
 
         $observed = Invoke-UnattendedTestProcess -ExtraArguments @($Option)
 
-        $observed.ExitCode | Should Be 1
-        $observed.Output | Should Match 'cannot be combined'
-        @(Get-ChildItem -LiteralPath $appRoot -Filter '*.attempts').Count | Should Be 0
+        $observed.ExitCode | Should -Be 1
+        $observed.Output | Should -Match 'cannot be combined'
+        @(Get-ChildItem -LiteralPath $appRoot -Filter '*.attempts').Count | Should -Be 0
     }
 
     It 'keeps Version independent of unattended startup requirements' {
         $observed = Invoke-UnattendedTestProcess -EnvironmentFile (Join-Path $appRoot 'absent.env') -ExtraArguments @('-Version')
 
-        $observed.ExitCode | Should Be 0
-        $observed.Output.Trim() | Should Be $script:ToolCheckerVersion
+        $observed.ExitCode | Should -Be 0
+        $observed.Output.Trim() | Should -Be $script:ToolCheckerVersion
     }
 }

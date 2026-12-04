@@ -13,8 +13,8 @@ applyTo: "tool-checker.ps1,CHANGELOG.md"
   behavior: breaking changes increment `MAJOR`, backward-compatible features
   increment `MINOR`, and backward-compatible fixes increment `PATCH`.
 - Keep a version bump and its changelog release entry in the same change. After
-  validation, commit the release files with the exact message `Set <version>`, then
-  create the matching `<version>` Git tag on that commit. For example, version
+  validation, commit the release files with the exact message `Set <version>`.
+  The matching Git tag, created separately by the user, must be `<version>`. For example, version
   `2.3.0` uses commit message `Set 2.3.0` and tag `2.3.0`. Do not prefix either value
   with `v` or `V`.
 - Maintain `CHANGELOG.md` in Keep a Changelog format. Record notable user-facing
@@ -42,11 +42,9 @@ applyTo: "tool-checker.ps1,CHANGELOG.md"
     new empty `Unreleased` section, and update changelog comparison links.
   4. Run the version, diff, diagnostics, and applicable test validations.
   5. Stage the release files and commit them with `Set <version>`.
-  6. Create an annotated `<version>` tag on the release commit and verify it resolves
-    to that commit.
-  7. Treat a direct request to version or release the application as approval to
-    publish. Push the release commit and tag, then create a non-draft,
-    non-prerelease GitHub release from the tag using the matching changelog section
-    as release notes. For a local-only version bump, the user must explicitly request
-    that publication be skipped.
-  8. Verify the remote tag and GitHub release, then report their URLs.
+  6. Stop after the local release commit. A request to version or release the
+    application does not authorize creating tags, pushing commits or tags to
+    origin, or publishing a GitHub release.
+  7. Report the version, release commit, and validation results. End by reminding
+    the user to create an annotated `<version>` tag on the release commit and push
+    the release commit and tag to origin themselves.

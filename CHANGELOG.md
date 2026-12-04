@@ -12,8 +12,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Set the Node.js release cooldown to zero days.
+- Check Copilot CLI releases on GitHub and update the active CLI through
+  `copilot update stable` instead of updating its npm bootstrap package.
 - Pin the contributor test suite to Pester 6.2.0 and the README capture
   dependencies, including wcwidth 0.9.5.
+
+### Fixed
+
+- Treat Git for Windows revision `.windows.1` as equivalent to the unsuffixed
+  package version, without hiding later Windows revisions.
+- Report the version from `copilot --version` instead of the global npm package
+  version for GitHub Copilot CLI.
 
 ## [2.12.0] - 2026-11-24
 

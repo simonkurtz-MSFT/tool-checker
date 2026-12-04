@@ -518,9 +518,22 @@ Describe 'Cooldown configuration' {
         Copy-Item -LiteralPath $scriptPath -Destination $cooldownDirectory
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $scriptPath) 'infra') -Destination $cooldownDirectory -Recurse -Force
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $scriptPath) 'tools') -Destination $cooldownDirectory -Recurse -Force
-        $cooldownCatalog = Get-Content (Join-Path (Split-Path -Parent $scriptPath) 'tool-checker.json') -Raw | ConvertFrom-Json -AsHashtable
-        $cooldownCatalog.tools = @{ git = $cooldownCatalog.tools.git }
-        $cooldownCatalog.tools.git.PackageManagerFiles = @('npm.ps1')
+        $cooldownCatalog = @{
+            settings = @{ CooldownDays = 8; MaximumCooldownDays = 30 }
+            tools = @{
+                git = @{
+                    Name = 'Git'
+                    enabled = $true
+                    CheckType = 'standard'
+                    Command = 'fixture-command'
+                    VersionFlag = '--version'
+                    ApiUrl = 'https://example.invalid/releases'
+                    UpdateType = 'direct'
+                    UpdateCommand = 'fixture-command update'
+                    PackageManagerFiles = @('npm.ps1')
+                }
+            }
+        }
     }
 
     It 'uses catalog <CatalogDays>, tool <ToolDays>, runtime <OverrideDays> consistently in the main session and workers' -TestCases @(
@@ -602,12 +615,13 @@ Describe 'Cooldown configuration' {
 
     It 'rejects out-of-range runtime override <Days>' -TestCases @(@{ Days = -1 }, @{ Days = 31 }) {
         param($Days)
+        $cooldownCatalog | ConvertTo-Json -Depth 10 | Set-Content (Join-Path $cooldownDirectory 'tool-checker.json')
         $session = [powershell]::Create()
         try {
             $null = $session.AddScript({
                 param($path, $envFile, $days)
                 try { . $path -EnvFile $envFile -CooldownDays $days } catch { $_.Exception.Message }
-            }).AddArgument($scriptPath).AddArgument($testEnvFile).AddArgument($Days)
+            }).AddArgument((Join-Path $cooldownDirectory 'tool-checker.ps1')).AddArgument($testEnvFile).AddArgument($Days)
             $observed = @($session.Invoke())
 
             $observed.Count | Should -Be 1

@@ -198,8 +198,10 @@ Keep cross-tool npm release metadata helpers in [infra/PackageManagers/npm.ps1](
 `PackageManagerFiles`. In particular, a pnpm-only selection must not depend on the global npm tool file.
 An npm-managed tool can opt into `InstalledVersionPackageManager: "npm.ps1"` to
 read its exact global package version during discovery and refresh, falling back
-to its CLI parser when npm metadata is unavailable. Copilot uses this to retain
-package revisions that can differ from its CLI banner; pnpm keeps its active-command source.
+to its CLI parser when npm metadata is unavailable. Copilot CLI and pnpm use
+the active command instead, because package metadata can differ from what runs.
+Copilot checks GitHub releases and updates through `copilot update stable`;
+npm remains its fresh-install mechanism and read-only package inventory source.
 Catalog tools with `NpmPackageName` can separately opt into
 `InstallationsPackageManager: "npm.ps1"` to discover global npm and pnpm copies.
 Standard checks (including check-only) and refresh store `Installations` and

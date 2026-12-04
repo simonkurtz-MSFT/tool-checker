@@ -166,7 +166,7 @@ Describe 'Upstream npm tool release information' {
     }
 
     It 'uses upstream information without changing registry-safe actions for <ToolName>' -TestCases @(
-        @{ ToolName = 'ncu' }, @{ ToolName = 'pnpm' }, @{ ToolName = 'GitHub Copilot CLI' }
+        @{ ToolName = 'ncu' }, @{ ToolName = 'pnpm' }
     ) {
         param($ToolName)
         $plan = Invoke-PackageManagerOperation -PackageManager 'npm.ps1' -Operation 'Get-ReleasePlan' -Arguments @{ ToolName = $ToolName; InstalledVersion = '1.0.0' }
@@ -181,33 +181,6 @@ Describe 'Upstream npm tool release information' {
         $results.AvailableUpdates[0].Version | Should -Be '1.1.0'
         $results.Errors.Count | Should -Be 0
         Should -Invoke -CommandName Invoke-SafeApiRequest -Times 1 -Scope It -ParameterFilter { $Uri -eq $toolsConfig[$ToolName].LatestReleaseApiUrl }
-    }
-
-    It 'excludes unstable Copilot builds while retaining numeric-suffixed releases' {
-        $script:UpstreamRegistryFixture = [pscustomobject]@{
-            'dist-tags' = [pscustomobject]@{ latest = '1.0.93-unstable.r38480845218.gd06f261' }
-            versions = [pscustomobject]@{
-                '1.0.92-1' = @{}
-                '1.0.93-unstable.r38480845218.gd06f261' = @{}
-                '1.0.97-unstable.r38449241139.g37ffbf5' = @{}
-            }
-            time = [pscustomobject]@{
-                '1.0.92-1' = [DateTimeOffset]::UtcNow.AddDays(-9).ToString('O')
-                '1.0.93-unstable.r38480845218.gd06f261' = [DateTimeOffset]::UtcNow.AddDays(-9).ToString('O')
-                '1.0.97-unstable.r38449241139.g37ffbf5' = [DateTimeOffset]::UtcNow.AddDays(-9).ToString('O')
-            }
-        }
-
-        $plan = Invoke-PackageManagerOperation -PackageManager 'npm.ps1' -Operation 'Get-ReleasePlan' -Arguments @{
-            ToolName = 'GitHub Copilot CLI'
-            InstalledVersion = '1.0.91-1'
-        }
-
-        $plan.Latest | Should -Be '1.0.92-1'
-        $plan.LatestCooldown | Should -Be '1.0.92-1'
-        $plan.Command | Should -Match '@github/copilot@1\.0\.92-1 '
-        $plan.Command | Should -Not -Match 'unstable'
-        $results.Errors.Count | Should -Be 0
     }
 
     It 'retains upstream information when registry metadata is unavailable' {
@@ -349,50 +322,37 @@ Describe 'Node package inventory commands' {
     }
 }
 
-Describe 'npm installed version refresh' {
+Describe 'Copilot CLI installed version refresh' {
     BeforeEach {
         $results = New-ToolCheckResults
         Mock Get-GlobalNodePackageInventory {
             '{"dependencies":{"@github/copilot":{"version":"1.0.84-2","path":"/packages/@github/copilot"}}}' | ConvertFrom-Json
         }
-        Mock Get-GlobalNpmInstalledVersion { '1.0.84-2' }
+        Mock Get-GlobalNpmInstalledVersion { throw 'Installed version must come from the active command' }
         Mock Test-CommandExists { $true }
-        Mock Get-CommandVersion { 'GitHub Copilot CLI 1.0.83-3.' }
+        Mock Get-CommandVersion { 'GitHub Copilot CLI 1.0.85.'; "Run 'copilot update' to check for updates." }
     }
 
-    It 'uses the package revision instead of the CLI banner during discovery' {
-        Get-InstalledVersionFromOutput -ToolName 'GitHub Copilot CLI' -Output 'GitHub Copilot CLI 1.0.83-3.' | Should -Be '1.0.84-2'
-        $results.ToolState['github-copilot-cli'].InstalledVersionSource | Should -Be 'npm.ps1'
-        Should -Invoke -CommandName Get-GlobalNpmInstalledVersion -Times 1 -Scope It -ParameterFilter { $PackageName -eq '@github/copilot' }
-    }
-
-    It 'refreshes the installed package revision and clears the displayed update command' {
+    It 'refreshes from the active command without replacing npm inventory or release metadata' {
         $results.Tools['GitHub Copilot CLI'] = @{ ToolId = 'github-copilot-cli'; Installed = '1.0.83'; Latest = '1.0.84-2'; LatestCooldown = '1.0.84-2'; LatestReleased = '1.0.85' }
         (Get-ToolState 'github-copilot-cli').Installations = @(@{ PackageManager = 'npm'; Version = '1.0.83'; Status = 'Found' })
 
         Refresh-ToolVersion -ToolName 'GitHub Copilot CLI' | Should -Be $true
 
         $row = $results.Tools['GitHub Copilot CLI']
-        $row.Installed | Should -Be '1.0.84-2'
+        $row.Installed | Should -Be '1.0.85'
         $row.Latest | Should -Be '1.0.84-2'
         $row.LatestCooldown | Should -Be '1.0.84-2'
         $row.LatestReleased | Should -Be '1.0.85'
-        $results.ToolState['github-copilot-cli'].Installations.Count | Should -Be 2
-        $results.ToolState['github-copilot-cli'].Installations[0].Version | Should -Be '1.0.84-2'
-        Get-UpdateCommand -ToolName 'GitHub Copilot CLI' -Installed $row.Installed -Latest $row.Latest | Should -Be ''
-    }
-
-    It 'falls back to CLI versions with or without a package revision when npm metadata is unavailable' {
-        Mock Get-GlobalNpmInstalledVersion { $null }
-
-        Get-InstalledVersionFromOutput -ToolName 'GitHub Copilot CLI' -Output 'GitHub Copilot CLI 1.0.84' | Should -Be '1.0.84'
-        Get-InstalledVersionFromOutput -ToolName 'GitHub Copilot CLI' -Output 'GitHub Copilot CLI 1.0.84-2' | Should -Be '1.0.84-2'
         $results.ToolState['github-copilot-cli'].InstalledVersionSource | Should -Be 'command'
+        $results.ToolState['github-copilot-cli'].Installations[0].Version | Should -Be '1.0.84-2'
+        Test-UpdateAvailable -ToolName 'GitHub Copilot CLI' -InstalledVersion $row.Installed -LatestVersion $row.Latest | Should -Be $false
+        Get-UpdateCommand -ToolName 'GitHub Copilot CLI' -Installed $row.Installed -Latest $row.Latest | Should -Be ''
     }
 }
 
-Describe 'npm installed version worker' {
-    It 'reads npm metadata with only Copilot selected in check-only mode' {
+Describe 'Copilot CLI installed version worker' {
+    It 'reports the active command separately from npm and pnpm inventories in check-only mode' {
         . $scriptPath -EnvFile (Join-Path $TestDrive 'absent.env') -SkipUpdate
         $toolsConfig = @{ 'GitHub Copilot CLI' = $toolsConfig['GitHub Copilot CLI'] }
         $script:ToolDefinitions = @{}
@@ -418,9 +378,11 @@ Describe 'npm installed version worker' {
             }
         })
 
-        $results.Tools['GitHub Copilot CLI'].Installed | Should -Be '1.0.84-2'
-        $results.ToolState['github-copilot-cli'].InstalledVersionSource | Should -Be 'npm.ps1'
+        $results.Tools['GitHub Copilot CLI'].Installed | Should -Be '1.0.83-3'
+        $results.ToolState['github-copilot-cli'].InstalledVersionSource | Should -Be 'command'
         $results.ToolState['github-copilot-cli'].Installations.Count | Should -Be 2
+        $results.ToolState['github-copilot-cli'].Installations[0].PackageManager | Should -Be 'npm'
+        $results.ToolState['github-copilot-cli'].Installations[0].Version | Should -Be '1.0.84-2'
         $results.ToolState['github-copilot-cli'].Installations[1].PackageManager | Should -Be 'pnpm'
         $results.ToolState['github-copilot-cli'].Installations[1].Version | Should -Be '1.0.83-3'
         $results.AvailableUpdates.Count | Should -Be 0

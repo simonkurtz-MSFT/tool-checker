@@ -11,6 +11,11 @@ Describe 'Git version comparison' {
     }
 
     It 'compares <First> to <Second> as <Expected>' -TestCases @(
+        @{ First = '2.56.1.windows.1'; Second = '2.56.1'; Expected = 0 },
+        @{ First = '2.56.1'; Second = 'v2.56.1.windows.1'; Expected = 0 },
+        @{ First = '2.56.1.1'; Second = '2.56.1'; Expected = 0 },
+        @{ First = '2.56.1.windows.2'; Second = '2.56.1'; Expected = 1 },
+        @{ First = '2.56.1'; Second = '2.56.1.windows.2'; Expected = -1 },
         @{ First = '2.55.0.windows.3'; Second = '2.55.0.3'; Expected = 0 },
         @{ First = '2.55.0.3'; Second = 'v2.55.0.windows.3'; Expected = 0 },
         @{ First = 'v2.55.0.windows.3'; Second = 'v2.55.0.3'; Expected = 0 },
@@ -30,12 +35,17 @@ Describe 'Git version comparison' {
             Should -Be (Compare-SemanticVersions -Version1 '2.55.0.windows.3' -Version2 '2.55.0.3')
     }
 
-    It 'renders both equivalent latest columns green without changing the displayed versions' {
-        $results.Tools.Git = @{ ToolId = 'git'; Installed = '2.55.0.windows.3'; Latest = '2.55.0.3' }
+    It 'renders both equivalent latest columns green without changing the displayed versions' -TestCases @(
+        @{ Installed = '2.55.0.windows.3'; Latest = '2.55.0.3' },
+        @{ Installed = '2.56.1.windows.1'; Latest = '2.56.1' }
+    ) {
+        param($Installed, $Latest)
+        $results.Tools.Git = @{ ToolId = 'git'; Installed = $Installed; Latest = $Latest }
         $before = ConvertTo-Json $results -Depth 10 -Compress
         $rendered = @(Show-ResultsTable 6>&1) -join "`n"
-        $rendered | Should -Match ([regex]::Escape($ColorGreen) + '  Git\s+2\.55\.0\.windows\.3\s+2\.55\.0\.3')
-        $rendered | Should -Match ([regex]::Escape("$ColorReset   ${ColorGreen}2.55.0.3$ColorReset"))
+        $rendered | Should -Match ([regex]::Escape($ColorGreen) + '  Git\s+' + [regex]::Escape($Installed) + '\s+' + [regex]::Escape($Latest))
+        $rendered | Should -Match ([regex]::Escape("$ColorReset   $ColorGreen$Latest$ColorReset"))
+        $rendered | Should -Not -Match ([regex]::Escape("$Latest*"))
         (ConvertTo-Json $results -Depth 10 -Compress) | Should -Be $before
     }
 

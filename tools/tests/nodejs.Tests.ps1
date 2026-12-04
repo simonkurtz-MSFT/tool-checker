@@ -47,6 +47,21 @@ Describe 'Node release planning' {
 }
 
 Describe 'Node.js tool integration' {
+    BeforeEach {
+        $toolsConfig = @{
+            NodeJS = @{
+                Id = 'nodejs'
+                Command = 'node-fixture'
+                ApiUrl = 'https://example.invalid/node-releases'
+                UpdateCommand = 'node-fixture update'
+                UpdateType = 'direct'
+                WingetId = 'Example.Node'
+                ProductionReleasesOnly = $true
+                CooldownDays = 4
+            }
+        }
+    }
+
     It 'reports an unknown version for invalid Node.js output: <VersionOutput>' -TestCases @(
         @{ VersionOutput = 'Unable to retrieve version' },
         @{ VersionOutput = 'access denied' }
@@ -123,12 +138,10 @@ Describe 'Node.js tool integration' {
         Mock Invoke-SafeApiRequest {
             @([PSCustomObject]@{ version = 'v22.1.1'; lts = 'Example'; date = $script:NodePublishedAt })
         }
-        try {
-            Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Test-Tool' -Arguments @{ Progress = '1/1' }
-            $results.Tools.NodeJS.LatestReleased | Should -Be 'v22.1.1'
-            $results.AvailableUpdates.Count | Should -Be $Actions
-            if ($Actions -gt 0) { $results.AvailableUpdates[0].Command | Should -Match '\-\-version 22\.1\.1' }
-        } finally { $toolsConfig.NodeJS.CooldownDays = 8 }
+        Invoke-ToolEntryPoint -ToolId 'nodejs' -EntryPoint 'Test-Tool' -Arguments @{ Progress = '1/1' }
+        $results.Tools.NodeJS.LatestReleased | Should -Be 'v22.1.1'
+        $results.AvailableUpdates.Count | Should -Be $Actions
+        if ($Actions -gt 0) { $results.AvailableUpdates[0].Command | Should -Be 'node-fixture update --version 22.1.1' }
     }
 
     It 'runs the extracted Node.js checker and release planner in a network-free worker' {
@@ -155,7 +168,7 @@ Describe 'Node.js tool integration' {
             $results.Tools['NodeJS'].Latest | Should -Be 'v22.1.1'
             $results.Updates -contains 'NodeJS (patch)' | Should -Be $true
             $results.AvailableUpdates.Count | Should -Be 1
-            $results.AvailableUpdates[0].Command | Should -Be $toolsConfig['NodeJS'].UpdateCommand
+            $results.AvailableUpdates[0].Command | Should -Be 'node-fixture update'
             $results.Errors.Count | Should -Be 0
         } finally {
             $results = $previousResults

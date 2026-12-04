@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Set the Node.js release cooldown to zero days.
 - Pin the contributor test suite to Pester 6.2.0 and the README capture
   dependencies, including wcwidth 0.9.5.
 

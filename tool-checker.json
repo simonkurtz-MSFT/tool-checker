@@ -6,6 +6,7 @@
   },
   "tools": {
     "nodejs": {
+      "CooldownDays": 0,
       "InstallUnattended": false,
       "WindowsInstallMayRequireTerminalRestart": true,
       "UpdateUnattended": false,

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.1] - 2026-12-04
+
 ### Changed
 
 - Set the Node.js release cooldown to zero days.
@@ -360,7 +362,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the initial PowerShell tool inventory, version checking, and update workflow.
 - Add configuration for development tools, package managers, SDKs, and runtimes.
 
-[Unreleased]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.12.0...HEAD
+[Unreleased]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.12.1...HEAD
+[2.12.1]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.12.0...2.12.1
 [2.12.0]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.11.0...2.12.0
 [2.11.0]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.10.0...2.11.0
 [2.10.0]: https://github.com/simonkurtz-MSFT/tool-checker/compare/2.9.0...2.10.0

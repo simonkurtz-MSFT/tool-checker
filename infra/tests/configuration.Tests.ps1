@@ -15,7 +15,7 @@ Describe 'Configuration infrastructure' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($configurationPath, [ref]$null, [ref]$parseErrors)
         $parseErrors.Count | Should -Be 0
         @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should -Be 0
-        $ast.EndBlock.Statements.Count | Should -Be 8
+        $ast.EndBlock.Statements.Count | Should -Be 9
         foreach ($definition in $ast.EndBlock.Statements) {
             (Get-Command $definition.Name).ScriptBlock.File | Should -Be $configurationPath
         }

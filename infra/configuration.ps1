@@ -166,6 +166,48 @@ function Initialize-ToolCheckerEnvironment {
     return $true
 }
 
+function Assert-ToolActionMethods {
+    param([string]$ToolName, [hashtable]$ToolEntry)
+
+    foreach ($property in @('InstallMethods', 'UpdateMethods')) {
+        if (-not $ToolEntry.ContainsKey($property)) { continue }
+        $methods = $ToolEntry[$property]
+        if ($methods -isnot [array] -or $methods.Count -lt 1 -or $methods.Count -gt 5) {
+            throw "Tool '$ToolName' property '$property' must contain one to five methods."
+        }
+        foreach ($method in $methods) {
+            $allowed = @('Platforms', 'Command', 'Executor', 'EntryPoint', 'ExecutionMode', 'OutcomePackageManager', 'Arguments', 'Unattended')
+            if ($method -isnot [pscustomobject] -or @($method.PSObject.Properties.Name | Where-Object { $_ -notin $allowed }).Count) {
+                throw "Tool '$ToolName' property '$property' contains an invalid method."
+            }
+            if ($method.Platforms -isnot [array] -or $method.Platforms.Count -eq 0 -or
+                @($method.Platforms | Where-Object { $_ -notin @('Windows (amd64)', 'Windows (arm64)', 'Linux (amd64)', 'Linux (arm64)') }).Count -or
+                @($method.Platforms | Select-Object -Unique).Count -ne $method.Platforms.Count -or
+                $method.Command -isnot [string] -or [string]::IsNullOrWhiteSpace($method.Command)) {
+                throw "Tool '$ToolName' property '$property' requires valid platforms and a nonblank command."
+            }
+            if (($null -ne $method.Unattended -and $method.Unattended -isnot [bool]) -or
+                ($method.ExecutionMode -and $method.ExecutionMode -notin @('Job', 'CurrentSession')) -or
+                ($method.Executor -and $method.Executor -notin @('command', 'tool') -and $method.Executor -notmatch '^[a-z0-9][a-z0-9-]*\.ps1$') -or
+                ($method.Executor -eq 'tool' -and $method.EntryPoint -ne "Invoke-Tool$($property -replace 'Methods$', '')") -or
+                ($method.EntryPoint -and $method.EntryPoint -notin @('Invoke-ToolInstall', 'Invoke-ToolUpdate')) -or
+                ($method.OutcomePackageManager -and $method.OutcomePackageManager -notmatch '^[a-z0-9][a-z0-9-]*\.ps1$') -or
+                ($null -ne $method.Arguments -and ($method.Arguments -isnot [pscustomobject] -or @($method.Arguments.PSObject.Properties | Where-Object { $_.Value -isnot [string] }).Count))) {
+                throw "Tool '$ToolName' property '$property' contains invalid execution metadata."
+            }
+            foreach ($platform in $method.Platforms) {
+                $declared = @($ToolEntry.PackageManagerFiles)
+                if ($platform -like 'Windows *') { $declared += @($ToolEntry.WindowsPackageManagerFiles) }
+                foreach ($manager in @($method.Executor, $method.OutcomePackageManager)) {
+                    if ($manager -and $manager -notin @('command', 'tool') -and $manager -notin $declared) {
+                        throw "Tool '$ToolName' property '$property' requires package manager '$manager' to be declared for $platform."
+                    }
+                }
+            }
+        }
+    }
+}
+
 function Read-ToolCheckerConfiguration {
     param(
         [Parameter(Mandatory)][string]$ConfigPath,
@@ -225,43 +267,7 @@ function Read-ToolCheckerConfiguration {
                 throw "Tool '$toolName' property '$property' must be a boolean."
             }
         }
-        foreach ($property in @('InstallMethods', 'UpdateMethods')) {
-            if (-not $toolEntry.ContainsKey($property)) { continue }
-            $methods = $toolEntry[$property]
-            if ($methods -isnot [array] -or $methods.Count -lt 1 -or $methods.Count -gt 5) {
-                throw "Tool '$toolName' property '$property' must contain one to five methods."
-            }
-            foreach ($method in $methods) {
-                $allowed = @('Platforms', 'Command', 'Executor', 'EntryPoint', 'ExecutionMode', 'OutcomePackageManager', 'Arguments', 'Unattended')
-                if ($method -isnot [pscustomobject] -or @($method.PSObject.Properties.Name | Where-Object { $_ -notin $allowed }).Count) {
-                    throw "Tool '$toolName' property '$property' contains an invalid method."
-                }
-                if ($method.Platforms -isnot [array] -or $method.Platforms.Count -eq 0 -or
-                    @($method.Platforms | Where-Object { $_ -notin @('Windows (amd64)', 'Windows (arm64)', 'Linux (amd64)', 'Linux (arm64)') }).Count -or
-                    @($method.Platforms | Select-Object -Unique).Count -ne $method.Platforms.Count -or
-                    $method.Command -isnot [string] -or [string]::IsNullOrWhiteSpace($method.Command)) {
-                    throw "Tool '$toolName' property '$property' requires valid platforms and a nonblank command."
-                }
-                if (($null -ne $method.Unattended -and $method.Unattended -isnot [bool]) -or
-                    ($method.ExecutionMode -and $method.ExecutionMode -notin @('Job', 'CurrentSession')) -or
-                    ($method.Executor -and $method.Executor -notin @('command', 'tool') -and $method.Executor -notmatch '^[a-z0-9][a-z0-9-]*\.ps1$') -or
-                    ($method.Executor -eq 'tool' -and $method.EntryPoint -ne "Invoke-Tool$($property -replace 'Methods$', '')") -or
-                    ($method.EntryPoint -and $method.EntryPoint -notin @('Invoke-ToolInstall', 'Invoke-ToolUpdate')) -or
-                    ($method.OutcomePackageManager -and $method.OutcomePackageManager -notmatch '^[a-z0-9][a-z0-9-]*\.ps1$') -or
-                    ($null -ne $method.Arguments -and ($method.Arguments -isnot [pscustomobject] -or @($method.Arguments.PSObject.Properties | Where-Object { $_.Value -isnot [string] }).Count))) {
-                    throw "Tool '$toolName' property '$property' contains invalid execution metadata."
-                }
-                foreach ($platform in $method.Platforms) {
-                    $declared = @($toolEntry.PackageManagerFiles)
-                    if ($platform -like 'Windows *') { $declared += @($toolEntry.WindowsPackageManagerFiles) }
-                    foreach ($manager in @($method.Executor, $method.OutcomePackageManager)) {
-                        if ($manager -and $manager -notin @('command', 'tool') -and $manager -notin $declared) {
-                            throw "Tool '$toolName' property '$property' requires package manager '$manager' to be declared for $platform."
-                        }
-                    }
-                }
-            }
-        }
+        Assert-ToolActionMethods -ToolName $toolName -ToolEntry $toolEntry
         # Default only missing keys so an explicit false value survives configuration loading.
         if (-not $toolEntry.ContainsKey('ProductionReleasesOnly')) {
             $toolEntry['ProductionReleasesOnly'] = $true

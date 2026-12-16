@@ -72,17 +72,17 @@ function Get-ResultsNameColumnWidth {
     return $maxName
 }
 
-function Show-ResultsTable {
+function Get-ResultsTableRows {
     # Older/non-cooldown checks supply Latest only; explicit null means no verified safe release.
-    $rows = @($results.Tools.GetEnumerator() | ForEach-Object {
+    $results.Tools.GetEnumerator() | ForEach-Object {
         $row = $_.Value
         $configuration = Get-OwnedConfiguration -ToolId (Get-ResultToolId -Name $_.Key)
         $latest = if ($row.Latest) { $row.Latest } elseif ($SkipUpdate) { '-' } else { 'unknown' }
-        $cooldown = if ($row.ContainsKey('LatestCooldown')) {
+        $hasCooldown = $row.ContainsKey('LatestCooldown')
+        $blocked = $_.Key -in $results.MaturityBlockedUpdates.Name -or ($row.ContainsKey('Installable') -and -not $row.Installable)
+        $cooldown = if ($hasCooldown) {
             if ($row.LatestCooldown) { $row.LatestCooldown } else { '-' }
-        } elseif ($_.Key -in $results.MaturityBlockedUpdates.Name -or ($row.ContainsKey('Installable') -and -not $row.Installable)) {
-            '-'
-        } else { $latest }
+        } elseif ($blocked) { '-' } else { $latest }
         $released = if ($row.LatestReleased) { $row.LatestReleased } else { $latest }
         $comparisons = @{}
         foreach ($column in @{ Cooldown = $cooldown; Released = $released }.GetEnumerator()) {
@@ -98,10 +98,22 @@ function Show-ResultsTable {
             (Compare-OwnedToolVersions -Version1 $row.Installed -Version2 $row.Latest -ToolName $_.Key) -lt 0) {
             $age = "$($row.AgeDays)d"
         }
+        $installedUnknown = [string]::IsNullOrWhiteSpace($row.Installed) -or $row.Installed -in @('unknown', 'Unable to retrieve version')
+        $noSafeRelease = $cooldown -eq '-' -and ($hasCooldown -or $blocked)
+        # Release eligibility does not make an already-current installation outdated.
+        $currentOrNewer = ($null -ne $comparisons.Cooldown -and $comparisons.Cooldown -ge 0) -or
+            ($noSafeRelease -and $null -ne $comparisons.Released -and $comparisons.Released -ge 0)
+        $status = if ($_.Key -in $results.UpdateFailed -or $row.CheckTimedOut) { 'Failed' }
+            elseif ($installedUnknown -or $cooldown -eq 'unknown') { 'Unknown' }
+            elseif ($currentOrNewer -or $row.Covered) { 'Current' }
+            elseif ($noSafeRelease) { 'Blocked' }
+            elseif ($cooldown -eq '-') { 'Unchecked' }
+            else { 'Outdated' }
         [pscustomobject]@{
             Name = $_.Key
             Row = $row
-            Cooldown = $cooldown
+            SortKey = Get-ToolSortKey -ToolName $_.Key -Configuration $configuration -Row $row
+            Status = $status
             CooldownComparison = $comparisons.Cooldown
             CooldownDisplay = if ($comparisons.Cooldown -gt 0) { "$cooldown*" } else { $cooldown }
             Age = $age
@@ -109,10 +121,15 @@ function Show-ResultsTable {
             ReleasedComparison = $comparisons.Released
             ReleasedDisplay = if ($comparisons.Released -gt 0) { "$released*" } else { $released }
         }
-    } | Sort-Object {
-        $config = Get-OwnedConfiguration -ToolId (Get-ResultToolId -Name $_.Name)
-        Get-ToolSortKey -ToolName $_.Name -Configuration $config -Row $_.Row
-    })
+    } | Sort-Object SortKey
+}
+
+function Show-ResultsTable {
+    $rows = @(Get-ResultsTableRows)
+    $statusColors = @{
+        Failed = $ColorRed; Unknown = $ColorYellow; Current = $ColorGreen
+        Blocked = $ColorOrange; Unchecked = $ColorGreen; Outdated = $ColorYellow
+    }
     $maxName = Get-ResultsNameColumnWidth
     $maxInst = [Math]::Max(9, ($rows | ForEach-Object { "$($_.Row.Installed)".Length } | Measure-Object -Maximum).Maximum)
     $maxCooldown = [Math]::Max(15, ($rows.CooldownDisplay | ForEach-Object { $_.Length } | Measure-Object -Maximum).Maximum)
@@ -128,26 +145,14 @@ function Show-ResultsTable {
     $eligibilityNotes = [System.Collections.Generic.List[string]]::new()
     $rows | ForEach-Object {
         $inst = $_.Row.Installed
-        $installedUnknown = [string]::IsNullOrWhiteSpace($inst) -or $inst -in @('unknown', 'Unable to retrieve version')
-        $latestUnknown = $_.Cooldown -eq 'unknown'
-        $noSafeRelease = $_.Cooldown -eq '-' -and ($_.Row.ContainsKey('LatestCooldown') -or $_.Name -in $results.MaturityBlockedUpdates.Name -or ($_.Row.ContainsKey('Installable') -and -not $_.Row.Installable))
-        # Release eligibility does not make an already-current installation outdated.
-        $currentOrNewer = ($null -ne $_.CooldownComparison -and $_.CooldownComparison -ge 0) -or
-            ($noSafeRelease -and $null -ne $_.ReleasedComparison -and $_.ReleasedComparison -ge 0)
-        $clr  = if ($_.Name -in $results.UpdateFailed) { $ColorRed }
-            elseif ($_.Row.CheckTimedOut) { $ColorRed }
-            elseif ($installedUnknown -or $latestUnknown) { $ColorYellow }
-            elseif ($currentOrNewer -or $_.Row.Covered) { $ColorGreen }
-            elseif ($noSafeRelease) { $ColorOrange }
-            elseif ($_.Cooldown -eq '-') { $ColorGreen }
-                else { $ColorYellow }
+        $clr = $statusColors[$_.Status]
         $cooldownCell = "{0,-$maxCooldown}" -f $_.CooldownDisplay
         if ($_.CooldownComparison -gt 0) { $cooldownCell = "$ColorCyan$cooldownCell$ColorReset$clr" }
         $row = "  {0,-$maxName}   {1,-$maxInst}   {2}   {3,$maxAge}   {4,$maxCooldownPeriod}" -f $_.Name,$inst,$cooldownCell,$_.Age,$_.CooldownPeriod
         $releasedColor = if ($_.ReleasedComparison -gt 0) { $ColorCyan }
             elseif ($null -ne $_.ReleasedComparison -and $_.ReleasedComparison -eq 0) { $ColorGreen } else { '' }
         Write-Host "$clr$row$ColorReset   $releasedColor$($_.ReleasedDisplay)$ColorReset"
-        if ($clr -eq $ColorOrange) {
+        if ($_.Status -eq 'Blocked') {
             $status = if ($null -ne $_.Row.AgeDays) { "Cooldown pending (release age: $($_.Row.AgeDays)d)" } else { 'Release age unknown' }
             $reason = if ($_.Row.BlockReason) { $_.Row.BlockReason } else { 'no verified cooldown-safe release.' }
             $eligibilityNotes.Add("    $($_.Name): $status; $reason")

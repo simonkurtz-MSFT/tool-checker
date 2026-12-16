@@ -47,7 +47,7 @@ Describe 'Output infrastructure' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile($outputPath, [ref]$null, [ref]$parseErrors)
         $parseErrors.Count | Should -Be 0
         @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count | Should -Be 0
-        $ast.EndBlock.Statements.Count | Should -Be 15
+        $ast.EndBlock.Statements.Count | Should -Be 16
         foreach ($definition in $ast.EndBlock.Statements) {
             (Get-Command $definition.Name).ScriptBlock.File | Should -Be $outputPath
         }
@@ -185,6 +185,20 @@ Describe 'Output rendering' {
         $Force = $false
         $script:OutputLines = [System.Collections.Generic.List[string]]::new()
         Mock Write-Host { param($Object) $script:OutputLines.Add([string]$Object) }
+    }
+
+    It 'distinguishes missing and explicitly null cooldowns without rendering' {
+        $results.Tools.Legacy = @{ Installed = '1.0.0'; Latest = '2.0.0' }
+        $results.Tools.Unverified = @{ Installed = '1.0.0'; Latest = '2.0.0'; LatestCooldown = $null }
+
+        $legacy, $unverified = Get-ResultsTableRows
+
+        $legacy.CooldownDisplay | Should -Be '2.0.0'
+        $legacy.Status | Should -Be 'Outdated'
+        $unverified.CooldownDisplay | Should -Be '-'
+        $unverified.ReleasedDisplay | Should -Be '2.0.0'
+        $unverified.Status | Should -Be 'Blocked'
+        $script:OutputLines.Count | Should -Be 0
     }
 
     It 'renders the application name and version banner' {

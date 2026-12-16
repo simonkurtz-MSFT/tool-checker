@@ -132,6 +132,7 @@
       }
     },
     "uv": {
+      "WindowsUpdateMayRequireTerminalRestart": true,
       "InstallUnattended": true,
       "InstallMayRequireTerminalRestart": true,
       "UpdateUnattended": true,
@@ -144,21 +145,21 @@
       "WindowsUpdateExecutionMode": "CurrentSession",
       "WindowsUpdateOutcomePackageManager": "winget.ps1",
       "WindowsPackageManagerFiles": ["winget.ps1"],
-      "WindowsReleasePackageManager": "winget.ps1",
       "ToolFile": "uv.ps1",
       "Name": "uv",
       "enabled": true,
-      "CheckType": "standard",
+      "CheckType": "custom",
+      "RequiredProperties": ["ApiUrl", "Command", "VersionParseRegex"],
       "ProductionReleasesOnly": true,
       "Command": "uv",
       "WingetId": "astral-sh.uv",
       "VersionFlag": "--version",
       "VersionParseRegex": "uv\\s+([0-9]+(?:\\.[0-9]+){1,3})",
       "UpdateType": "direct",
-      "UpdateCommand": "uv self update",
-      "WindowsUpdateCommand": "winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force",
+      "UpdateCommand": "uv self update {latest}",
+      "WindowsUpdateCommand": "winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force --version {latest}",
       "ReleaseNotesUrl": "https://github.com/astral-sh/uv/releases",
-      "ApiUrl": "https://api.github.com/repos/astral-sh/uv/releases/latest",
+      "ApiUrl": "https://api.github.com/repos/astral-sh/uv/releases",
       "InstallCommands": {
         "Windows (amd64)": "winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force",
         "Windows (arm64)": "winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force",
@@ -318,6 +319,31 @@
       "Command": "dotnet",
       "UpdateType": "winget",
       "UpdateCommand": "winget upgrade Microsoft.DotNet.SDK.{major} --silent",
+      "UpdateMethods": [
+        {
+          "Platforms": ["Windows (amd64)", "Windows (arm64)"],
+          "Command": "{command}",
+          "Executor": "tool",
+          "EntryPoint": "Invoke-ToolUpdate",
+          "ExecutionMode": "CurrentSession",
+          "Arguments": { "Method": "WinGet" },
+          "Unattended": false
+        },
+        {
+          "Platforms": ["Windows (amd64)", "Windows (arm64)"],
+          "Command": "Official Microsoft .NET SDK installer",
+          "Executor": "tool",
+          "EntryPoint": "Invoke-ToolUpdate",
+          "ExecutionMode": "CurrentSession",
+          "Arguments": { "Method": "Installer" },
+          "Unattended": false
+        },
+        {
+          "Platforms": ["Linux (amd64)", "Linux (arm64)"],
+          "Command": "{command}",
+          "Unattended": false
+        }
+      ],
       "ReleaseNotesUrl": "https://dotnet.microsoft.com/en-us/download",
       "ApiUrl": "https://dotnetcli.blob.core.windows.net/dotnet/release-metadata/releases-index.json",
       "InstallCommands": {

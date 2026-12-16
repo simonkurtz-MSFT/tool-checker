@@ -9,6 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Offer the verified official Windows installer for installed .NET SDKs when
+  WinGet cannot provide an eligible update.
+- Support up to five ordered install or update methods per tool, retrying
+  applicable methods after failures.
+
+### Fixed
+
+- Prompt for verification in a new terminal instead of reporting a failed
+  update when a successful Windows uv reinstall is not yet visible.
+- Show the newest stable uv release past cooldown and pin updates to that version.
+- Wire .NET SDK updates into the ordered method chain so a failed WinGet upgrade
+  tries the verified official installer, retaining failure output and verifying
+  side-by-side SDK installations correctly.
+
 ## [2.12.1] - 2026-12-04
 
 ### Changed

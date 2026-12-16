@@ -50,6 +50,12 @@ Describe 'Catalog JSON Schema' {
         } },
         @{ Name = 'maximum cooldown'; Change = { param($catalog) $catalog.settings.CooldownDays = 30 } },
         @{ Name = 'an upstream informational release endpoint'; Change = { param($catalog) $catalog.tools.example.LatestReleaseApiUrl = 'https://api.github.com/repos/example/cli/releases/latest' } },
+        @{ Name = 'five ordered install and update methods'; Change = {
+            param($catalog)
+            $methods = @(1..5 | ForEach-Object { @{ Platforms = @('Windows (arm64)'); Command = "example $_"; Executor = 'command'; Unattended = $false } })
+            $catalog.tools.example.InstallMethods = $methods
+            $catalog.tools.example.UpdateMethods = $methods
+        } },
         @{ Name = 'an explicit version command'; Change = { param($catalog) $catalog.tools.example.Remove('VersionFlag'); $catalog.tools.example.VersionCommand = 'example version --json' } },
         @{ Name = 'a custom checker without standard-only fields'; Change = { param($catalog) $catalog.tools.example = @{ Name = 'Custom'; CheckType = 'custom'; ToolFile = 'different.filename.ps1'; UpdateType = 'custom'; UpdateCommand = 'custom update'; ReleaseNotesUrl = '' } } },
         @{ Name = 'a disabled entry without runnable configuration'; Change = { param($catalog) $catalog.tools.example = @{ Name = 'Disabled'; enabled = $false } } },
@@ -101,6 +107,8 @@ Describe 'Catalog JSON Schema' {
         @{ Name = 'numeric update unattended hints'; Change = { param($catalog) $catalog.tools.example.UpdateUnattended = 1 } },
         @{ Name = 'string Windows install unattended hints'; Change = { param($catalog) $catalog.tools.example.WindowsInstallUnattended = 'true' } },
         @{ Name = 'null Windows update unattended hints'; Change = { param($catalog) $catalog.tools.example.WindowsUpdateUnattended = $null } },
+        @{ Name = 'string update restart hints'; Change = { param($catalog) $catalog.tools.example.UpdateMayRequireTerminalRestart = 'true' } },
+        @{ Name = 'null Windows update restart hints'; Change = { param($catalog) $catalog.tools.example.WindowsUpdateMayRequireTerminalRestart = $null } },
         @{ Name = 'string install restart hints'; Change = { param($catalog) $catalog.tools.example.InstallMayRequireTerminalRestart = 'true' } },
         @{ Name = 'null Windows install restart hints'; Change = { param($catalog) $catalog.tools.example.WindowsInstallMayRequireTerminalRestart = $null } },
         @{ Name = 'missing check type'; Change = { param($catalog) $catalog.tools.example.Remove('CheckType') } },
@@ -128,6 +136,11 @@ Describe 'Catalog JSON Schema' {
         @{ Name = 'invalid action entry points'; Change = { param($catalog) $catalog.tools.example.UpdateEntryPoint = 'Update-Example' } },
         @{ Name = 'unsupported install platforms'; Change = { param($catalog) $catalog.tools.example.InstallCommands = @{ 'Windows (x64)' = 'install example' } } },
         @{ Name = 'blank install commands'; Change = { param($catalog) $catalog.tools.example.InstallCommands = @{ 'Windows (amd64)' = '' } } }
+        @{ Name = 'six install methods'; Change = { param($catalog) $catalog.tools.example.InstallMethods = @(1..6 | ForEach-Object { @{ Platforms = @('Windows (arm64)'); Command = "example $_" } }) } }
+        @{ Name = 'empty update methods'; Change = { param($catalog) $catalog.tools.example.UpdateMethods = @() } }
+        @{ Name = 'invalid method platform'; Change = { param($catalog) $catalog.tools.example.InstallMethods = @(@{ Platforms = @('Windows (x64)'); Command = 'example' }) } }
+        @{ Name = 'tool method without entry point'; Change = { param($catalog) $catalog.tools.example.UpdateMethods = @(@{ Platforms = @('Windows (arm64)'); Command = 'example'; Executor = 'tool' }) } }
+        @{ Name = 'wrong operation entry point'; Change = { param($catalog) $catalog.tools.example.InstallMethods = @(@{ Platforms = @('Windows (arm64)'); Command = 'example'; Executor = 'tool'; EntryPoint = 'Invoke-ToolUpdate' }) } }
     ) {
         param($Name, $Change)
         & $Change $catalog

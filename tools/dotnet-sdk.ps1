@@ -96,6 +96,7 @@ function Get-DotNetSDKReleasePlan {
             LatestSdk = $channel.'latest-sdk'
             SupportPhase = $channel.'support-phase'
             PublishedAt = $channel.'latest-release-date'
+            MetadataUrl = $channel.'releases.json'
         }
     }
 
@@ -132,6 +133,53 @@ function Get-DotNetSDKPublishedAt {
     # Channel dates describe the channel's latest SDK, not a lagging WinGet package.
     $release = $LatestSdkByChannel.Values | Where-Object { $_.LatestSdk -eq $Version } | Select-Object -First 1
     if ($release) { $release.PublishedAt }
+}
+
+function Test-DotNetSDKDownloadUri {
+    param([string]$Url)
+
+    $uri = $null
+    [uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -eq 'https' -and
+        $uri.IsDefaultPort -and -not $uri.UserInfo -and $uri.Host -in @(
+            'builds.dotnet.microsoft.com', 'dotnetcli.blob.core.windows.net', 'download.visualstudio.microsoft.com'
+        )
+}
+
+function Get-DotNetSDKInstaller {
+    param([string]$Version, [string]$MetadataUrl)
+
+    $architecture = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    if ($architecture -notin @('arm64', 'x64', 'x86')) {
+        Write-Warning "  No official .NET SDK installer fallback for Windows $architecture."
+        return
+    }
+    if (-not (Test-DotNetSDKDownloadUri -Url $MetadataUrl)) {
+        Write-Warning "  Could not verify an official release metadata URL for .NET SDK $Version."
+        return
+    }
+    $metadata = Invoke-SafeApiRequest -Uri $MetadataUrl
+    if (-not $metadata) { return }
+
+    # A runtime release can contain multiple SDK feature bands, each with its own installers.
+    $rid = "win-$architecture"
+    foreach ($release in $metadata.releases) {
+        $sdk = $release.sdks | Where-Object version -eq $Version | Select-Object -First 1
+        if (-not $sdk -and $release.sdk.version -eq $Version) { $sdk = $release.sdk }
+        $file = $sdk.files | Where-Object { $_.rid -eq $rid -and $_.name -eq "dotnet-sdk-$rid.exe" } | Select-Object -First 1
+        if ($file -and $file.hash -match '\A[0-9a-f]{128}\z' -and $release.'release-date' -and (Test-DotNetSDKDownloadUri -Url $file.url)) {
+            return @{ Url = $file.url; Hash = $file.hash; PublishedAt = $release.'release-date' }
+        }
+    }
+    Write-Warning "  No verified official .NET SDK $Version installer metadata for Windows $architecture."
+}
+
+function Assert-DotNetSDKInstalled {
+    param([string]$Version)
+
+    $sdkList = @(dotnet --list-sdks 2>$null)
+    if (-not $sdkList -or $Version -notin (ConvertFrom-DotNetSDKList -OutputLines $sdkList).Version) {
+        throw "dotnet --list-sdks did not report .NET SDK $Version after installation."
+    }
 }
 #endregion
 
@@ -170,6 +218,9 @@ function Test-Tool {
         $byMajor = $releasePlan.ByMajor
         $latestSdkByMajor = @{}
         $publishedAtByMajor = @{}
+        $installersByMajor = @{}
+        $isWindowsPlatform = Test-IsWindowsPlatform
+        $hasBlockedRelease = $false
 
         Write-Host "`n  Version Summary:"
         $maxLen = ($byMajor.Keys | ForEach-Object { ".NET $_".Length } | Measure-Object -Maximum).Maximum
@@ -180,18 +231,39 @@ function Test-Tool {
 
             $chVer = ($highest -split '\.')[0..1] -join '.'
             if ($latestSdkByChannel.ContainsKey($chVer)) {
+                $release = $latestSdkByChannel[$chVer]
                 $wingetId = $releasePlan.WingetPackageIds[$maj]
                 if (-not $wingetId) { $wingetId = "Microsoft.DotNet.SDK.$maj" }
-                $latestSdk = if (Test-IsWindowsPlatform) {
+                $latestSdk = if ($isWindowsPlatform) {
                     Get-WingetLatestVersion -ToolName ".NET SDK $maj" -PackageId $wingetId
                 } else {
-                    $latestSdkByChannel[$chVer].LatestSdk
+                    $release.LatestSdk
+                }
+                $isGoLive = $release.SupportPhase -eq 'go-live'
+                if ($latestSdk -and ($latestSdk -notlike "$chVer.*" -or
+                    ($config.ProductionReleasesOnly -and -not $isGoLive -and -not (Test-IsProductionVersion $latestSdk)))) {
+                    $latestSdk = $null
+                }
+                $toolName = ".NET SDK $highest"
+                if ($isWindowsPlatform -and
+                    (Test-UpdateAvailable -ToolName $toolName -InstalledVersion $highest -LatestVersion $release.LatestSdk) -and
+                    (-not $latestSdk -or (Test-UpdateAvailable -ToolName $toolName -InstalledVersion $latestSdk -LatestVersion $release.LatestSdk))) {
+                    $wingetHasUpdate = Test-UpdateAvailable -ToolName $toolName -InstalledVersion $highest -LatestVersion $latestSdk
+                    $installer = Get-DotNetSDKInstaller -Version $release.LatestSdk -MetadataUrl $release.MetadataUrl
+                    if ($installer) {
+                        # Do not displace a usable WinGet candidate with a release still in cooldown.
+                        if (-not $wingetHasUpdate -or (Get-ReleaseAgeInfo -PublishedAt $installer.PublishedAt -CooldownDays $config.CooldownDays).Installable) {
+                            $installersByMajor[$maj] = $installer
+                            $latestSdkByMajor[$maj] = $release.LatestSdk
+                            $publishedAtByMajor[$maj] = $installer.PublishedAt
+                            continue
+                        }
+                    }
+                    if (-not $wingetHasUpdate) { $hasBlockedRelease = $true }
                 }
                 if (-not $latestSdk) { continue }
-                $isGoLive = $latestSdkByChannel[$chVer].SupportPhase -eq 'go-live'
-                if ($config.ProductionReleasesOnly -and -not $isGoLive -and -not (Test-IsProductionVersion $latestSdk)) { continue }
                 $latestSdkByMajor[$maj] = $latestSdk
-                if (Test-IsWindowsPlatform) {
+                if ($isWindowsPlatform) {
                     $publishedAtByMajor[$maj] = Get-WingetReleaseDate -ToolName ".NET SDK $maj" -PackageId $wingetId -Version $latestSdk
                 }
             }
@@ -201,7 +273,6 @@ function Test-Tool {
         foreach ($entry in $inventory.DotNetSDKs.GetEnumerator()) { (Get-ToolState 'dotnet-sdk')[$entry.Key] = $entry.Value }
         foreach ($entry in $inventory.Tools.GetEnumerator()) { $results.Tools[$entry.Key] = $entry.Value }
         $eligibleByMajor = @{}
-        $hasBlockedRelease = $false
         foreach ($maj in $byMajor.Keys) {
             $highest = Sort-SemanticVersions $byMajor[$maj] | Select-Object -Last 1
             foreach ($version in $byMajor[$maj]) {
@@ -229,7 +300,7 @@ function Test-Tool {
         $maxInstalledMajor = $releasePlan.MaxInstalledMajor
         $newerMajorVersions = @{}
         $newerMajors = @($releasePlan.NewerMajors)
-        if (Test-IsWindowsPlatform) {
+        if ($isWindowsPlatform) {
             $newerMajors = @($newerMajors | Where-Object {
                 $newerWingetId = $releasePlan.WingetPackageIds["$_"]
                 if (-not $newerWingetId) { $newerWingetId = "Microsoft.DotNet.SDK.$_" }
@@ -244,7 +315,7 @@ function Test-Tool {
             $candidate = if ($newerMajorVersions[$major]) { $newerMajorVersions[$major] } else { $latestSdkByChannel[$channel].LatestSdk }
             $name = ".NET SDK $major (new major version)"
             $results.Tools[$name] = @{ ToolId = 'dotnet-sdk'; ItemId = "$major"; Installed = ''; Latest = $candidate }
-            $publishedAt = if (Test-IsWindowsPlatform) {
+            $publishedAt = if ($isWindowsPlatform) {
                 $packageId = $releasePlan.WingetPackageIds["$major"]
                 if (-not $packageId) { $packageId = "Microsoft.DotNet.SDK.$major" }
                 Get-WingetReleaseDate -ToolName $name -PackageId $packageId -Version $candidate
@@ -265,16 +336,30 @@ function Test-Tool {
                 $highest = Sort-SemanticVersions $byMajor[$maj] | Select-Object -Last 1
                 $latest  = (Get-ToolState 'dotnet-sdk')[$highest].Latest
                 if ($eligibleByMajor[$maj] -and $latest -and $latest -ne "-" -and (Compare-SemanticVersions $latest $highest) -gt 0) {
+                    $chVer = ($highest -split '\.')[0..1] -join '.'
+                    $installer = $installersByMajor[$maj]
+                    if ($installer) {
+                        Add-AvailableUpdate -Name ".NET SDK $highest" -Command "WinGet unavailable for .NET SDK $latest" -Type 'dotnet-direct' `
+                            -Details "$highest -> $latest" -Version $latest -Executor 'tool' -ExecutionMode 'CurrentSession' `
+                            -Arguments @{ Version = $latest; Url = $installer.Url; Hash = $installer.Hash; MetadataUrl = $latestSdkByChannel[$chVer].MetadataUrl }
+                        continue
+                    }
                     $upgradeId = $releasePlan.WingetPackageIds[$maj]
                     if (-not $upgradeId) { $upgradeId = "Microsoft.DotNet.SDK.$maj" }
-                    Add-AvailableUpdate -Name ".NET SDK $highest" -Command "winget upgrade $upgradeId --silent" -Type 'winget' -Details "$highest -> $latest" -Version $latest
+                    $command = "winget upgrade $upgradeId --silent"
+                    Add-AvailableUpdate -Name ".NET SDK $highest" -Command $command -Type 'winget' -Details "$highest -> $latest" -Version $latest `
+                        -Arguments @{ Version = $latest; WingetCommand = $command; MetadataUrl = $latestSdkByChannel[$chVer].MetadataUrl }
                 }
             }
             foreach ($m in $newerMajors) {
                 $details = if ($newerMajorVersions[$m]) { "Latest in WinGet: $($newerMajorVersions[$m])" } else { 'New major version' }
                 $installId = $releasePlan.WingetPackageIds["$m"]
                 if (-not $installId) { $installId = "Microsoft.DotNet.SDK.$m" }
-                Add-AvailableUpdate -Name ".NET SDK $m (new major version)" -Command "winget install $installId --silent" -Type 'winget-new' -Details $details -Version $results.Tools[".NET SDK $m (new major version)"].Latest
+                $version = $results.Tools[".NET SDK $m (new major version)"].Latest
+                $channel = ($version -split '\.')[0..1] -join '.'
+                $command = "winget install $installId --silent"
+                Add-AvailableUpdate -Name ".NET SDK $m (new major version)" -Command $command -Type 'winget-new' -Details $details -Version $version `
+                    -Arguments @{ Version = $version; WingetCommand = $command; MetadataUrl = $latestSdkByChannel[$channel].MetadataUrl }
             }
         } elseif (-not $hasBlockedRelease) {
             Write-Success "All .NET SDKs are up to date with their latest patches"
@@ -282,6 +367,77 @@ function Test-Tool {
     } catch {
         Write-Warning "  Could not check .NET SDK updates: $_"
         Write-Host "    Manual check: https://dotnet.microsoft.com/en-us/download/dotnet"
+    }
+}
+
+function Invoke-ToolUpdate {
+    param(
+        [string]$Version,
+        [string]$Url,
+        [string]$Hash,
+        [string]$MetadataUrl,
+        [string]$WingetCommand,
+        [ValidateSet('WinGet', 'Installer')][string]$Method = 'Installer'
+    )
+
+    if ($Method -eq 'WinGet') {
+        if (-not $WingetCommand) {
+            return @{ Output = "WinGet cannot provide .NET SDK $Version."; ExitCode = 1 }
+        }
+        $execution = Invoke-PackageManagerOperation -PackageManager 'winget.ps1' -Operation 'Invoke-Command' -Arguments @{ Command = $WingetCommand; Type = 'winget' }
+        if ($execution.ExitCode -eq 0) {
+            Assert-DotNetSDKInstalled -Version $Version
+            $execution.VerifiedVersion = $Version
+        }
+        return $execution
+    }
+    if (-not $Url -or -not $Hash) {
+        $installer = Get-DotNetSDKInstaller -Version $Version -MetadataUrl $MetadataUrl
+        if (-not $installer) {
+            return @{ Output = "Could not resolve a verified official installer for .NET SDK $Version."; ExitCode = 1 }
+        }
+        $config = Get-ToolConfiguration -ToolName '.NET SDK'
+        if (-not (Get-ReleaseAgeInfo -PublishedAt $installer.PublishedAt -CooldownDays $config.CooldownDays).Installable) {
+            return @{ Output = "Official .NET SDK $Version installer is not eligible under the release cooldown."; ExitCode = 1 }
+        }
+        $Url = $installer.Url
+        $Hash = $installer.Hash
+    }
+    if (-not (Test-IsWindowsPlatform) -or -not (Test-DotNetSDKDownloadUri -Url $Url) -or $Hash -notmatch '\A[0-9a-f]{128}\z') {
+        return @{ Output = "Invalid official installer metadata for .NET SDK $Version on this platform."; ExitCode = 1 }
+    }
+    $installerPath = Join-Path ([System.IO.Path]::GetTempPath()) "tool-checker-dotnet-$([guid]::NewGuid().ToString('N')).exe"
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $installerPath -TimeoutSec $script:ApiRequestTimeout -ErrorAction Stop
+        if ((Get-FileHash -LiteralPath $installerPath -Algorithm SHA512 -ErrorAction Stop).Hash -ne $Hash) {
+            throw "SHA-512 verification failed for .NET SDK $Version."
+        }
+
+        $processArgs = @{
+            FilePath = $installerPath
+            ArgumentList = @('/install', '/quiet', '/norestart')
+            Wait = $true
+            PassThru = $true
+            ErrorAction = 'Stop'
+        }
+        if (-not (Test-IsAdministrator)) { $processArgs.Verb = 'RunAs' }
+        $process = Start-Process @processArgs
+        if ($process.ExitCode -notin @(0, 3010)) {
+            return @{ Output = ".NET SDK $Version installer failed with exit code $($process.ExitCode)."; ExitCode = $process.ExitCode }
+        }
+        $restart = if ($process.ExitCode -eq 3010) { ' (restart required)' } else { '' }
+        Assert-DotNetSDKInstalled -Version $Version
+        return @{ Output = "Verified .NET SDK $Version after installing from $Url$restart."; ExitCode = 0; VerifiedVersion = $Version }
+    } catch {
+        if ($_.Exception.NativeErrorCode -eq 1223) {
+            return @{ Output = '.NET SDK update canceled at the administrator consent prompt.'; ExitCode = 1223 }
+        }
+        return @{ Output = ".NET SDK installer failed. $(Get-DetailedErrorMessage $_)"; ExitCode = 1 }
+    } finally {
+        if (Test-Path -LiteralPath $installerPath) {
+            try { Remove-Item -LiteralPath $installerPath -Force -ErrorAction Stop }
+            catch { Write-Warning "  Could not remove .NET SDK installer '$installerPath': $_" }
+        }
     }
 }
 

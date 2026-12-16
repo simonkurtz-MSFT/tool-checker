@@ -364,7 +364,9 @@ The generic API parser recognizes common `tag_name`, `version`, or `release` pro
 | `UpdateCommand`                                               | Yes for updates       | PowerShell command executed to update the tool.                                                                                             |
 | `WindowsUpdateCommand`                                        | No                    | Windows-only override for `UpdateCommand`.                                                                                                  |
 | `InstallCommands`                                             | No                    | Platform-specific commands offered when the tool is missing.                                                                                |
+| `InstallMethods`, `UpdateMethods`                             | No                    | Up to five platform-specific action methods, tried in array order until one succeeds.                                                        |
 | `InstallUnattended`, `UpdateUnattended`                       | No                    | Boolean ordering hints for bulk actions; omitted means `false`. Supports `Windows` prefix overrides, including explicit `false`. |
+| `UpdateMayRequireTerminalRestart`                             | No                    | If an update exits successfully but the target is not visible, retain the last detected version and prompt for verification in a new terminal. Defaults to `false`; `WindowsUpdateMayRequireTerminalRestart` overrides it on Windows (enabled for uv). |
 | `InstallMayRequireTerminalRestart`                            | No                    | Warn after installation if PATH or a terminal may need refreshing. Defaults to `false`; supports a `Windows` prefix override.               |
 | `ReleaseNotesUrl`                                             | No                    | Link displayed when an update is actionable.                                                                                                |
 | `ToolFile`                                                    | No for standard tools | Filename under `tools/`. Required for `custom` checks (must define `Test-Tool`); a loaded `Refresh-ToolStatus` overrides standard refresh.  |
@@ -387,6 +389,44 @@ Linux (arm64)
 ```
 
 If the exact architecture is absent, Tool Checker falls back to the first command for the current operating system. If no matching command exists, the missing tool is reported but cannot be installed from the menu.
+
+For ordered fallbacks, set `InstallMethods` or `UpdateMethods` to an array of one
+to five objects. Each object has `Platforms` (an array of the exact platform keys
+above) and `Command`; array order determines attempt order. Only matching methods
+run, and an explicitly configured method list replaces the corresponding legacy
+command for that platform. Update commands and string `Arguments` may contain
+`{latest}`, which requires a checked action version. A method command may use
+`{command}` to reuse the tool's planned command. Methods inherit the planned
+action's arguments; method-specific `Arguments` override individual values.
+
+Each method can specify `Executor`, `EntryPoint`, `Arguments`, `ExecutionMode`,
+`OutcomePackageManager`, and `Unattended`. An omitted executor defaults to
+`command`; tool executors require the operation's entry point. Package managers
+must be declared in the applicable package-manager file list. The menu does not
+list the methods. After a failure, Tool Checker shows the output and exit code,
+then names the next method as the retry starts. A successful exit stops the chain,
+as does a canceled elevation prompt. All applicable methods must explicitly set
+`Unattended` to `true` for the chain to run under `-Unattended`. Tool Checker
+then performs its normal post-action verification. A method can have side effects
+even when it fails, so configure fallbacks only when retrying is safe.
+
+For example:
+
+```json
+"UpdateMethods": [
+  {
+    "Platforms": ["Windows (amd64)", "Windows (arm64)"],
+    "Command": "winget upgrade Vendor.Example --version {latest} --silent",
+    "Executor": "winget.ps1",
+    "Unattended": false
+  },
+  {
+    "Platforms": ["Windows (amd64)", "Windows (arm64)"],
+    "Command": "example update --version {latest}",
+    "Unattended": false
+  }
+]
+```
 
 ### npm packages
 
@@ -481,11 +521,15 @@ If normal semantic version comparison applies, call `Register-ToolUpdate`; it ad
 - A timed-out check is stopped and reported without preventing other checks from completing. A whole-check timeout shows `unknown` in red; an installed tool whose latest-version lookup did not complete shows `unknown` in yellow rather than appearing current.
 - After an interactive action, Tool Checker refreshes the displayed version when a refresh handler is available.
 
-Release APIs and package catalogs can disagree temporarily. For most Windows tools updated through WinGet, Tool Checker treats the exact package's WinGet catalog version as authoritative for both the displayed latest version and update availability. Node.js is the exception: its official distribution index controls the displayed latest version. When WinGet lags, Tool Checker offers the architecture-specific official MSI, verifies it against Node.js's published SHA-256 checksum, and installs it silently. Machine-wide Node.js MSI upgrades trigger a just-in-time UAC consent prompt when Tool Checker is not already elevated; only the installer process receives administrator rights. Known "no applicable upgrade" responses remain retry-later conditions rather than successful updates.
+Release APIs and package catalogs can disagree temporarily. For most Windows tools updated through WinGet, Tool Checker treats the exact package's WinGet catalog version as authoritative for both the displayed latest version and update availability. For Node.js, its official distribution index controls the displayed latest version. When WinGet lags, Tool Checker offers the architecture-specific official MSI, verifies it against Node.js's published SHA-256 checksum, and installs it silently. Machine-wide Node.js MSI upgrades trigger a just-in-time UAC consent prompt when Tool Checker is not already elevated; only the installer process receives administrator rights. Known "no applicable upgrade" responses remain retry-later conditions rather than successful updates.
+
+On Windows, .NET SDK updates use the catalog's ordered `UpdateMethods`: WinGet first, then Microsoft's official installer if WinGet fails, including when it reports no available upgrade despite advertising the checked version. The failure output is retained, and the next method is reported as it starts. When the WinGet catalog is already known to lag, its method is skipped. The fallback resolves the exact checked SDK version and native Windows architecture from Microsoft's release metadata, verifies the published SHA-512 checksum before running the installer, requests UAC consent if needed, and confirms the version with `dotnet --list-sdks`, even if the older SDK remains installed side by side. It respects release cooldowns and is not included in unattended runs. New-major SDK actions use the same ordered methods.
 
 On Windows, Azure Developer CLI uses its installed WinGet package version for inventory and post-update verification when available. If the package lookup fails, inventory retains the CLI-reported version. Its tool-specific comparison then applies the [upstream stable MSI encoding](https://github.com/Azure/azure-dev/blob/main/eng/scripts/Get-MsiVersion.ps1): MSI patch = `(CLI patch + 1) * 100`. Thus CLI `1.33.0` and WinGet `1.33.100` compare as equivalent, while WinGet `1.33.200` still represents a newer CLI patch. Package-to-package and CLI-to-API comparisons remain unchanged. This fallback cannot identify installer-only revisions that are not represented in the CLI version; successful WinGet inventory remains preferred.
 
 Shared version checks live in [infra/versions.ps1](../infra/versions.ps1). A selected tool file can expose the optional `Compare-ToolVersions` entry point to override default semantic comparison without adding tool-name branches to infrastructure. The same policy governs update planning, commands, and table status; see [CONTRIBUTING.md](../CONTRIBUTING.md) for the contract.
+
+For installed uv, Tool Checker uses stable GitHub releases and their publication timestamps to show the newest release separately from the newest one past cooldown. Updates pin the eligible version on both platforms. Windows checks WinGet availability again before removing any existing copy.
 
 On Windows, uv installs and updates use one non-interactive WinGet path. Before installing, Tool Checker removes a registered WinGet copy, detected pipx or Cargo copies, and leftover `uv`, `uvx`, and `uvw` binaries from the current user's `.local\bin` and `.cargo\bin` directories. It then performs a clean WinGet install. This standardizes future updates without deleting uv's cache, managed Python installations, or installed tools. On Linux, uv continues to use Astral's standalone installer and `uv self update`.
 

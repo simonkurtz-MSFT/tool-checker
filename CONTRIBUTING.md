@@ -40,9 +40,20 @@ the tool, such as a tool that manages several installed release channels.
    guarantee unattended execution. These flags prioritize interactive bulk actions
    and gate `-Unattended` execution; they do not suppress prompts or authorize
    registry repairs and duplicate cleanup.
+   Optional `InstallMethods` and `UpdateMethods` replace the respective legacy
+   command for matching platforms and try up to five methods in array order.
+   Declare each method's executor and unattended safety independently; a chain
+   is unattended-safe only when every applicable method explicitly is. Use
+   fallbacks only when retrying after a failed method is safe.
+   Methods inherit planned action arguments; method-specific values override
+   them. Use `{command}` to retain a dynamically planned command. An executor
+   that verifies an installation independently may return `VerifiedVersion`
+   alongside `Output` and `ExitCode` for side-by-side installation verification.
    Set `InstallMayRequireTerminalRestart` when installation may require a PATH
    update or a new terminal; use `WindowsInstallMayRequireTerminalRestart` for a
-   Windows-specific override. Omitted values default to `false`.
+   Windows-specific override. For updates that may change command resolution,
+   opt in separately with `UpdateMayRequireTerminalRestart` or
+   `WindowsUpdateMayRequireTerminalRestart`. Omitted values default to `false`.
 5. Set `ProductionReleasesOnly` deliberately. Keep it enabled unless users are
    expected to track prerelease versions.
 6. Add or update focused Pester coverage. Put new custom checks in

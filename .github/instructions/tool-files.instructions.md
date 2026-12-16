@@ -121,7 +121,10 @@ applyTo: "tools/**/*.ps1,infra/**/*.ps1,tool-checker.ps1,tool-checker.json,tool-
   Expand `{latest}` in configured update commands while planning so execution uses the
   same checked release shown in the action.
   Generic executors return Output/ExitCode; optional Get-ToolOutcome interprets
-  failures. Keep eligibility decisions in the owning tool or package manager, not rendering.
+  failures. Executors that independently verify a side-by-side installation may
+  also return VerifiedVersion. Ordered methods inherit planned arguments, with
+  method-specific overrides; {command} retains the planned command.
+  Keep eligibility decisions in the owning tool or package manager, not rendering.
   `-Unattended` executes only explicitly unattended-safe installs/updates once,
   sequentially, using the menu's dispatch/completion path. Report excluded actions;
   never open menus or approve registry repairs/cleanup. Continue after failures;

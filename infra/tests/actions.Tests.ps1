@@ -89,6 +89,113 @@ Describe 'Action planning' {
     }
 }
 
+Describe 'Ordered action methods' {
+    BeforeEach {
+        $results = New-ToolCheckResults
+        $script:SkipUpdate = $false
+        $toolsConfig['Method CLI'] = @{
+            Id = 'method-cli'; Name = 'Method CLI'; Command = 'method-cli'
+            InstallMethods = @(
+                [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = 'first install'; Unattended = $true },
+                [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = 'second install'; Unattended = $false }
+            )
+            UpdateMethods = @(
+                [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = 'first update {latest}'; Unattended = $true },
+                [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = 'second update {latest}'; Unattended = $false }
+            )
+        }
+        $script:attempts = [System.Collections.Generic.List[string]]::new()
+        Mock Invoke-ToolCommand {
+            $script:attempts.Add($Command)
+            if ($Command -like 'first*') { @{ ExitCode = 1; Output = 'first failed' } }
+            else { @{ ExitCode = 0; Output = 'second succeeded' } }
+        }
+    }
+
+    AfterEach { $toolsConfig.Remove('Method CLI') }
+
+    It 'plans and runs ordered <Operation> methods until successful' -TestCases @(
+        @{ Operation = 'install' }, @{ Operation = 'update' }
+    ) {
+        param($Operation)
+        if ($Operation -eq 'install') {
+            $results.NotInstalled = @([pscustomobject]@{ Name = 'Method CLI'; ToolId = 'method-cli' })
+            $expectedLabel = 'Install Method CLI'
+            $expected = 'first install,second install'
+        } else {
+            Add-AvailableUpdate -Name 'Method CLI' -Command 'legacy' -Type 'direct' -Version '1.2.3' -Details '1.2.2 -> 1.2.3'
+            $expectedLabel = 'Update Method CLI (1.2.2 -> 1.2.3)'
+            $expected = 'first update 1.2.3,second update 1.2.3'
+        }
+        $action = @(Get-AvailableActions)[0]
+        $action.Label | Should -Be $expectedLabel
+        $action.Methods.Count | Should -Be 2
+        $action.Unattended | Should -BeFalse
+        $execution = Invoke-ActionCommand -Action $action -InformationVariable notices
+        ($notices -join "`n") | Should -Be "first failed`n  Method failed with exit code 1.`n  Retrying with: $($action.Methods[1].Command)`nsecond succeeded"
+        $execution.ExitCode | Should -Be 0
+        $execution.Output | Should -Match 'first failed'
+        $script:attempts -join ',' | Should -Be $expected
+    }
+
+    It 'stops after the first success or a canceled elevation prompt' -TestCases @(
+        @{ Code = 0 }, @{ Code = 1223 }
+    ) {
+        param($Code)
+        Mock Invoke-ToolCommand { $script:attempts.Add($Command); @{ ExitCode = $Code; Output = 'stopped' } }
+        $action = Resolve-ActionMetadata @{ Name = 'Method CLI'; ToolId = 'method-cli'; Type = 'install' }
+        (Invoke-ActionCommand $action -InformationVariable notices).ExitCode | Should -Be $Code
+        ($notices -join "`n") | Should -Be 'stopped'
+        $script:attempts -join ',' | Should -Be 'first install'
+    }
+
+    It 'does not try methods for other platforms or silently fall back to a legacy command' {
+        $toolsConfig['Method CLI'].InstallMethods[0].Platforms = @('unsupported')
+        $toolsConfig['Method CLI'].InstallMethods[1].Platforms = @('unsupported')
+        $results.NotInstalled = @([pscustomobject]@{ Name = 'Method CLI'; ToolId = 'method-cli'; InstallCommands = @{ $script:PlatformKey = 'legacy' } })
+        $action = @(Get-AvailableActions)[0]
+        $action.Command | Should -BeNullOrEmpty
+        $action.Unattended | Should -BeFalse
+        (Invoke-ActionCommand $action).ExitCode | Should -Be 1
+        Should -Invoke Invoke-ToolCommand -Exactly -Times 0
+    }
+
+    It 'reports every failed method and retains the final exit code' {
+        Mock Invoke-ToolCommand { $script:attempts.Add($Command); @{ ExitCode = 7; Output = "$Command failed" } }
+        $action = Resolve-ActionMetadata @{ Name = 'Method CLI'; ToolId = 'method-cli'; Type = 'install' }
+        $execution = Invoke-ActionCommand $action
+        $execution.ExitCode | Should -Be 7
+        $execution.Output | Should -Match 'first install failed'
+        $execution.Output | Should -Match 'second install failed'
+    }
+
+    It 'executes serialized update methods in a real Force-mode job' {
+        $toolsConfig['Method CLI'].UpdateMethods = @(
+            [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = "throw 'synthetic first failure'" },
+            [pscustomobject]@{ Platforms = @($script:PlatformKey); Command = "Write-Output 'synthetic second success'" }
+        )
+        Add-AvailableUpdate -Name 'Method CLI' -Command 'legacy' -Type 'direct'
+        Mock Complete-UpdateExecution { $script:observedExecution = $Execution; $true }
+        Invoke-ParallelUpdates -Updates @($results.AvailableUpdates)
+        $script:observedExecution.ExitCode | Should -Be 0
+        $script:observedExecution.Output | Should -Match 'synthetic first failure'
+        $script:observedExecution.Output | Should -Match 'synthetic second success'
+    }
+
+    It 'preserves ordered methods through a real check worker' {
+        $checks = @(@{
+            Name = 'Method CLI'
+            Block = {
+                Add-AvailableUpdate -Name 'Method CLI' -Command 'legacy' -Type 'direct' -Version '1.2.3'
+            }
+        })
+        Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 10
+        $results.Errors.Count | Should -Be 0
+        $results.AvailableUpdates.Count | Should -Be 1
+        $results.AvailableUpdates[0].Methods.Command -join ',' | Should -Be 'first update 1.2.3,second update 1.2.3'
+    }
+}
+
 Describe 'Read-only details menu' {
     BeforeEach {
         $results = New-ToolCheckResults

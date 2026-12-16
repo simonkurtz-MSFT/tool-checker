@@ -71,6 +71,41 @@
       "$ref": "#/definitions/nonBlankString",
       "description": "Update command. {latest} expands to the checked release during planning; custom checkers may resolve their own placeholders."
     },
+    "actionMethods": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "Methods are attempted in array order until one succeeds.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["Platforms", "Command"],
+        "properties": {
+          "Platforms": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "enum": ["Windows (amd64)", "Windows (arm64)", "Linux (amd64)", "Linux (arm64)"] }
+          },
+          "Command": {
+            "$ref": "#/definitions/nonBlankString",
+            "description": "{command} reuses the planned command; {latest} expands to the checked version."
+          },
+          "Executor": { "$ref": "#/definitions/executor" },
+          "EntryPoint": { "$ref": "#/definitions/actionEntryPoint" },
+          "ExecutionMode": { "$ref": "#/definitions/executionMode" },
+          "OutcomePackageManager": { "$ref": "#/definitions/packageManagerFile" },
+          "Arguments": { "type": "object", "additionalProperties": { "type": "string" } },
+          "Unattended": { "type": "boolean", "default": false }
+        },
+        "allOf": [
+          {
+            "if": { "required": ["Executor"], "properties": { "Executor": { "const": "tool" } } },
+            "then": { "required": ["EntryPoint"] }
+          }
+        ]
+      }
+    },
     "tool": {
       "type": "object",
       "additionalProperties": false,
@@ -137,6 +172,20 @@
             "Linux (arm64)": { "$ref": "#/definitions/nonBlankString" }
           }
         },
+        "InstallMethods": {
+          "allOf": [{ "$ref": "#/definitions/actionMethods" }],
+          "items": {
+            "if": { "required": ["Executor"], "properties": { "Executor": { "const": "tool" } } },
+            "then": { "properties": { "EntryPoint": { "const": "Invoke-ToolInstall" } } }
+          }
+        },
+        "UpdateMethods": {
+          "allOf": [{ "$ref": "#/definitions/actionMethods" }],
+          "items": {
+            "if": { "required": ["Executor"], "properties": { "Executor": { "const": "tool" } } },
+            "then": { "properties": { "EntryPoint": { "const": "Invoke-ToolUpdate" } } }
+          }
+        },
         "PackageManagerFiles": { "$ref": "#/definitions/packageManagerFiles" },
         "WindowsPackageManagerFiles": { "$ref": "#/definitions/packageManagerFiles" },
         "ReleasePackageManager": { "$ref": "#/definitions/packageManagerFile" },
@@ -152,6 +201,8 @@
         "UpdateUnattended": { "type": "boolean", "default": false, "description": "Update normally needs no input or elevation prompt. Bulk actions run unattended operations first; omitted means potentially interactive." },
         "WindowsInstallUnattended": { "type": "boolean", "description": "Windows override for InstallUnattended, including an explicit false." },
         "WindowsUpdateUnattended": { "type": "boolean", "description": "Windows override for UpdateUnattended, including an explicit false." },
+        "UpdateMayRequireTerminalRestart": { "type": "boolean", "default": false, "description": "Warn instead of failing when a successful update's target version is not yet visible in this terminal." },
+        "WindowsUpdateMayRequireTerminalRestart": { "type": "boolean", "description": "Windows override for UpdateMayRequireTerminalRestart, including an explicit false." },
         "InstallMayRequireTerminalRestart": { "type": "boolean", "default": false, "description": "Warn after installation when a terminal restart or PATH update may be needed." },
         "WindowsInstallMayRequireTerminalRestart": { "type": "boolean", "description": "Windows override for InstallMayRequireTerminalRestart, including an explicit false." },
         "WindowsInstallExecutor": { "$ref": "#/definitions/executor" },

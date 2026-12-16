@@ -19,7 +19,7 @@ Describe '.NET SDK tool integration' {
         try {
             $null = $session.AddScript({
                 param($path, $envFile)
-                . $path -EnvFile $envFile
+                . $path -EnvFile $envFile -CooldownDays 8
                 Assert-ToolConfigurations
                 $checks = @(@{ Name = '.NET SDK'; Block = {
                     function Test-CommandExists { $true }
@@ -98,6 +98,51 @@ Describe '.NET SDK tool integration' {
         $results.AvailableUpdates.Count | Should -Be 2
         ($results.AvailableUpdates | Where-Object Type -eq 'winget').Command | Should -Be 'winget upgrade Microsoft.DotNet.SDK.8 --silent'
         ($results.AvailableUpdates | Where-Object Type -eq 'winget-new').Command | Should -Be 'winget install Microsoft.DotNet.SDK.9 --silent'
+        $results.Errors.Count | Should -Be 0
+    }
+
+    It 'plans the exact SDK installer for this architecture when WinGet lags in a worker' {
+        $checks = @(@{
+            Name = '.NET SDK'
+            Block = {
+                function Test-IsWindowsPlatform { $true }
+                function Test-CommandExists { $true }
+                function dotnet { '10.0.403 [C:\dotnet\sdk]' }
+                function Get-WingetLatestVersion { '10.0.404' }
+                function Invoke-RestMethod {
+                    param($Uri)
+                    if ($Uri -like '*/releases-index.json') {
+                        return @{ 'releases-index' = @(@{
+                            'channel-version' = '10.0'; 'latest-sdk' = '10.0.405'; 'support-phase' = 'active'
+                            'releases.json' = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+                        }) }
+                    }
+                    $files = foreach ($arch in @('x64', 'x86', 'arm64')) {
+                        @{ name = "dotnet-sdk-win-$arch.zip"; rid = "win-$arch"; url = 'https://builds.dotnet.microsoft.com/not-the-installer.zip'; hash = 'b' * 128 }
+                        @{ name = "dotnet-sdk-win-$arch.exe"; rid = "win-$arch"; url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-$arch.exe"; hash = 'a' * 128 }
+                    }
+                    @{ releases = @(@{
+                        'release-date' = '2000-01-01'
+                        sdks = @(@{ version = '10.0.116' }, @{ version = '10.0.405'; files = $files })
+                    }) }
+                }
+                $SkipUpdate = $false
+                Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool' -Arguments @{ Progress = $args[0] }
+            }
+        })
+        Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 5
+
+        $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        $results.Tools['.NET SDK 10.0.403'].LatestCooldown | Should -Be '10.0.405'
+        $results.AvailableUpdates.Count | Should -Be 1
+        $action = $results.AvailableUpdates[0]
+        $action.Type | Should -Be 'dotnet-direct'
+        $action.Arguments.Url | Should -Be "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-$arch.exe"
+        $action.Arguments.Version | Should -Be '10.0.405'
+        $action.Arguments.Hash | Should -Be ('a' * 128)
+        $action.EntryPoint | Should -Be 'Invoke-ToolUpdate'
+        $action.ExecutionMode | Should -Be 'CurrentSession'
+        $action.Unattended | Should -BeFalse
         $results.Errors.Count | Should -Be 0
     }
 
@@ -230,6 +275,138 @@ Describe '.NET SDK tool integration' {
     }
 }
 
+Describe '.NET SDK WinGet execution fallback' {
+    BeforeAll {
+        function dotnet { }
+        $fixture = 'synthetic .NET installer'
+        $hash = [Convert]::ToHexString([System.Security.Cryptography.SHA512]::HashData([System.Text.Encoding]::UTF8.GetBytes($fixture)))
+    }
+
+    BeforeEach {
+        $previousResults = $results
+        $previousCooldown = $toolsConfig['.NET SDK'].CooldownDays
+        $toolsConfig['.NET SDK'].CooldownDays = 0
+        $results = New-ToolCheckResults
+        $SkipUpdate = $false
+        $script:sdkInstalled = $false
+        $index = @{ 'releases-index' = @(@{
+            'channel-version' = '10.0'; 'latest-sdk' = '10.0.405'
+            'latest-release-date' = '2000-01-01'; 'support-phase' = 'active'
+            'releases.json' = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json'
+        }) }
+        $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+        $metadata = @{ releases = @(@{
+            'release-date' = '2000-01-01'
+            sdks = @(@{
+                version = '10.0.405'
+                files = @(@{
+                    name = "dotnet-sdk-win-$arch.exe"; rid = "win-$arch"; hash = $hash
+                    url = "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-$arch.exe"
+                })
+            })
+        }) }
+        Mock Test-IsWindowsPlatform { $true }
+        Mock Test-CommandExists { $true }
+        Mock Test-IsAdministrator { $false }
+        Mock dotnet {
+            '10.0.404 [C:\dotnet\sdk]'
+            if ($script:sdkInstalled) { '10.0.405 [C:\dotnet\sdk]' }
+        }
+        Mock Get-WingetLatestVersion { '10.0.405' }
+        Mock Get-WingetReleaseDate { '2000-01-01' }
+        Mock Invoke-SafeApiRequest {
+            if ($Uri -like '*/releases-index.json') { $index } else { $metadata }
+        }
+        Mock Invoke-RestMethod { $index }
+        Mock Invoke-PackageManagerOperation {
+            @{ ExitCode = -1978335189; Output = 'No available upgrade found. No newer package versions are available from the configured sources.' }
+        } -ParameterFilter { $PackageManager -eq 'winget.ps1' -and $Operation -eq 'Invoke-Command' }
+        Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value $fixture -NoNewline }
+        Mock Start-Process { $script:sdkInstalled = $true; [pscustomobject]@{ ExitCode = 0 } }
+    }
+
+    AfterEach {
+        $results = $previousResults
+        $toolsConfig['.NET SDK'].CooldownDays = $previousCooldown
+    }
+
+    It 'captures a WinGet no-upgrade response and installs and verifies the exact SDK through the next configured method' {
+        Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool'
+        $action = @(Get-AvailableActions)[0]
+        $action.Methods.Count | Should -Be 2
+        $action.Methods[0].Command | Should -Be 'winget upgrade Microsoft.DotNet.SDK.10 --silent'
+        $action.Methods[1].Arguments.Version | Should -Be '10.0.405'
+
+        $execution = Invoke-ActionCommand -Action $action
+
+        $execution.ExitCode | Should -Be 0
+        $execution.Output | Should -Match 'No available upgrade found'
+        $execution.Output | Should -Match '-1978335189'
+        $execution.Output | Should -Match 'Verified .NET SDK 10\.0\.405'
+        Complete-UpdateExecution -Action $action -Execution $execution -Refresh | Should -BeTrue
+        $results.Tools['.NET SDK 10.0.404'].Installed | Should -Be '10.0.404'
+        $results.Tools['.NET SDK 10.0.405'].Installed | Should -Be '10.0.405'
+        $results.UpdateFailed.Count | Should -Be 0
+        $results.Errors.Count | Should -Be 0
+        Should -Invoke Invoke-PackageManagerOperation -Exactly -Times 1 -ParameterFilter { $Operation -eq 'Invoke-Command' }
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter { $Verb -eq 'RunAs' }
+    }
+
+    It 'does not try the installer after a verified WinGet success' {
+        Mock Invoke-PackageManagerOperation {
+            $script:sdkInstalled = $true
+            @{ ExitCode = 0; Output = 'WinGet upgrade completed' }
+        } -ParameterFilter { $Operation -eq 'Invoke-Command' }
+        Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool'
+
+        $execution = Invoke-ActionCommand -Action $results.AvailableUpdates[0]
+
+        $execution.ExitCode | Should -Be 0
+        $execution.VerifiedVersion | Should -Be '10.0.405'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+
+    It 'tries the installer if WinGet exits successfully without installing the checked SDK' {
+        Mock Invoke-PackageManagerOperation {
+            @{ ExitCode = 0; Output = 'WinGet reported success' }
+        } -ParameterFilter { $Operation -eq 'Invoke-Command' }
+        Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool'
+
+        $execution = Invoke-ActionCommand -Action $results.AvailableUpdates[0]
+
+        $execution.ExitCode | Should -Be 0
+        $execution.Output | Should -Match 'did not report .NET SDK 10\.0\.405'
+        $execution.VerifiedVersion | Should -Be '10.0.405'
+        Should -Invoke Start-Process -Exactly -Times 1
+    }
+
+    It 'does not bypass the official installer release cooldown after WinGet fails' {
+        $toolsConfig['.NET SDK'].CooldownDays = 8
+        $metadata.releases[0].'release-date' = [DateTimeOffset]::UtcNow.ToString('o')
+        Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool'
+
+        $execution = Invoke-ActionCommand -Action $results.AvailableUpdates[0]
+
+        $execution.ExitCode | Should -Not -Be 0
+        $execution.Output | Should -Match 'not eligible under the release cooldown'
+        Should -Invoke Invoke-WebRequest -Exactly -Times 0
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+
+    It 'rejects a fallback download with an invalid checksum after WinGet fails' {
+        Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value 'corrupt download' }
+        Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Test-Tool'
+
+        $execution = Invoke-ActionCommand -Action $results.AvailableUpdates[0]
+
+        $execution.ExitCode | Should -Not -Be 0
+        $execution.Output | Should -Match 'No available upgrade found'
+        $execution.Output | Should -Match 'SHA-512 verification failed'
+        Should -Invoke Start-Process -Exactly -Times 0
+    }
+}
+
 Describe '.NET SDK release cooldown' {
     BeforeAll {
         function dotnet { }
@@ -329,6 +506,35 @@ Describe '.NET SDK release cooldown' {
         $results.AvailableUpdates.Count | Should -Be 0
     }
 
+    It 'plans <Expected> when WinGet reports <Winget> and the direct release is <Age> days old' -TestCases @(
+        @{ Winget = $null; Age = 8; Expected = 'dotnet-direct' },
+        @{ Winget = $null; Age = 7; Expected = '' },
+        @{ Winget = '8.0.410'; Age = 7; Expected = 'winget' }
+    ) {
+        param($Winget, $Age, $Expected)
+        $toolsConfig['.NET SDK'].CooldownDays = 8
+        $publishedAt = [DateTimeOffset]::UtcNow.AddDays(-$Age).ToString('o')
+        Mock Test-IsWindowsPlatform { $true }
+        Mock Get-WingetLatestVersion { $Winget }
+        Mock Invoke-SafeApiRequest {
+            @{ 'releases-index' = @(@{
+                'channel-version' = '8.0'; 'latest-sdk' = '8.0.411'
+                'latest-release-date' = '2000-01-01'; 'support-phase' = 'active'
+            }) }
+        }
+        Mock Get-DotNetSDKInstaller { @{ PublishedAt = $publishedAt; Url = 'https://builds.dotnet.microsoft.com/sdk.exe'; Hash = 'a' * 128 } }
+
+        Test-Tool 6>$null
+
+        if ($Expected) {
+            $results.AvailableUpdates.Count | Should -Be 1
+            $results.AvailableUpdates[0].Type | Should -Be $Expected
+        } else {
+            $results.AvailableUpdates.Count | Should -Be 0
+            $results.Tools['.NET SDK 8.0.301'].Installable | Should -BeFalse
+        }
+    }
+
     It 'blocks a young go-live new major even when another SDK has an eligible patch' {
         $toolsConfig['.NET SDK'].CooldownDays = 8
         Mock Invoke-SafeApiRequest {
@@ -377,6 +583,54 @@ Describe '.NET SDK release cooldown' {
         $row.LatestCooldown | Should -BeNullOrEmpty
         $row.Installable | Should -Be $false
         (Get-ToolState 'dotnet-sdk')['8.0.410'].AgeDays | Should -Be 2
+    }
+}
+
+Describe '.NET SDK official installer execution' {
+    BeforeAll {
+        function dotnet { }
+        $fixture = 'synthetic .NET installer content'
+        $installerHash = [Convert]::ToHexString([System.Security.Cryptography.SHA512]::HashData([System.Text.Encoding]::UTF8.GetBytes($fixture)))
+        $arguments = @{
+            Version = '10.0.405'
+            Url = 'https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-arm64.exe'
+        }
+    }
+
+    BeforeEach {
+        Mock Test-IsWindowsPlatform { $true }
+        Mock Test-IsAdministrator { $false }
+        Mock Invoke-WebRequest { Set-Content -LiteralPath $OutFile -Value $fixture -NoNewline }
+        Mock Start-Process { [pscustomobject]@{ ExitCode = 3010 } }
+    }
+
+    It 'runs a verified installer elevated and confirms its side-by-side installation' {
+        Mock dotnet { '10.0.403 [C:\dotnet\sdk]'; '10.0.405 [C:\dotnet\sdk]' }
+        $execution = Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Invoke-ToolUpdate' -Arguments ($arguments + @{ Hash = $installerHash })
+
+        $execution.ExitCode | Should -Be 0
+        $execution.Output | Should -Match 'restart required'
+        Should -Invoke Start-Process -Exactly -Times 1 -ParameterFilter {
+            $Verb -eq 'RunAs' -and $Wait -and ($ArgumentList -join ' ') -eq '/install /quiet /norestart' -and
+                -not (Test-Path -LiteralPath $FilePath)
+        }
+    }
+
+    It 'does not launch a download with the wrong SHA-512' {
+        $execution = Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Invoke-ToolUpdate' -Arguments ($arguments + @{ Hash = 'a' * 128 })
+
+        $execution.ExitCode | Should -Not -Be 0
+        $execution.Output | Should -Match 'SHA-512 verification failed'
+        Should -Invoke Start-Process -Exactly -Times 0
+        Should -Invoke Invoke-WebRequest -Exactly -Times 1 -ParameterFilter { -not (Test-Path -LiteralPath $OutFile) }
+    }
+
+    It 'reports failure if a successful installer exit does not yield the checked SDK' {
+        Mock dotnet { '10.0.403 [C:\dotnet\sdk]' }
+        $execution = Invoke-ToolEntryPoint -ToolId 'dotnet-sdk' -EntryPoint 'Invoke-ToolUpdate' -Arguments ($arguments + @{ Hash = $installerHash })
+
+        $execution.ExitCode | Should -Not -Be 0
+        $execution.Output | Should -Match 'did not report .NET SDK 10\.0\.405'
     }
 }
 

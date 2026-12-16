@@ -2,7 +2,14 @@
 # automatic workflows. Executors return Output/ExitCode; owners interpret failures.
 function Get-InstallCommand {
     param([pscustomobject]$NotInstalledEntry)
-    if (-not $NotInstalledEntry -or -not $NotInstalledEntry.InstallCommands) { return "" }
+    if (-not $NotInstalledEntry) { return "" }
+    $config = Get-OwnedConfiguration -ToolId $NotInstalledEntry.ToolId
+    if ($config -and $config.ContainsKey('InstallMethods')) {
+        $method = $config.InstallMethods | Where-Object { $script:PlatformKey -in $_.Platforms } | Select-Object -First 1
+        if ($method) { return $method.Command }
+        return ''
+    }
+    if (-not $NotInstalledEntry.InstallCommands) { return "" }
 
     $commands = $NotInstalledEntry.InstallCommands
     if ($commands.Contains($script:PlatformKey)) { return $commands[$script:PlatformKey] }
@@ -37,7 +44,7 @@ function Resolve-ActionMetadata {
     if (-not $Action.Operation) { $Action.Operation = if ($Action.Type -eq 'install') { 'Install' } else { 'Update' } }
     if (-not $Action.Arguments) { $Action.Arguments = @{} }
     $config = Get-OwnedConfiguration -ToolId $Action.ToolId
-    if ($config) {
+    if ($config -and -not $Action.MethodsResolved) {
         foreach ($property in @('Executor','EntryPoint','ExecutionMode','OutcomePackageManager')) {
             $value = Get-PlatformConfigurationValue -Configuration $config -Property "$($Action.Operation)$property"
             if (-not $Action[$property] -and $value) { $Action[$property] = $value }
@@ -49,6 +56,39 @@ function Resolve-ActionMetadata {
     if (-not $Action.Executor) { $Action.Executor = 'command' }
     if (-not $Action.ExecutionMode) { $Action.ExecutionMode = 'Job' }
     if (-not $Action.OutcomePackageManager -and $Action.Executor -notin @('command','tool')) { $Action.OutcomePackageManager = $Action.Executor }
+    $methodsProperty = "$($Action.Operation)Methods"
+    if ($config -and $config.ContainsKey($methodsProperty) -and -not $Action.MethodsResolved -and $Action.Type -notin @('registry', 'cleanup')) {
+        $methods = @()
+        foreach ($method in $config[$methodsProperty]) {
+            if ($script:PlatformKey -notin $method.Platforms) { continue }
+            $command = $method.Command.Replace('{command}', $Action.Command)
+            if ($command -match '\{latest\}' -and -not $Action.Version) {
+                throw "Cannot resolve {latest} for $($Action.Name) without a checked version."
+            }
+            if ($Action.Version) { $command = $command.Replace('{latest}', $Action.Version) }
+            $arguments = @{}
+            foreach ($key in $Action.Arguments.Keys) { $arguments[$key] = $Action.Arguments[$key] }
+            foreach ($argument in $method.Arguments.PSObject.Properties) {
+                if ($argument.Value -match '\{latest\}' -and -not $Action.Version) {
+                    throw "Cannot resolve {latest} for $($Action.Name) without a checked version."
+                }
+                $arguments[$argument.Name] = if ($Action.Version) { $argument.Value.Replace('{latest}', $Action.Version) } else { $argument.Value }
+            }
+            $executor = if ($method.Executor) { $method.Executor } else { 'command' }
+            $methods += @{
+                Name = $Action.Name; ToolId = $Action.ToolId; Type = $Action.Type; Operation = $Action.Operation
+                Command = $command; Executor = $executor; EntryPoint = $method.EntryPoint
+                ExecutionMode = if ($method.ExecutionMode) { $method.ExecutionMode } else { 'Job' }
+                OutcomePackageManager = if ($method.OutcomePackageManager) { $method.OutcomePackageManager } elseif ($executor -notin @('command', 'tool')) { $executor } else { '' }
+                Arguments = $arguments; Unattended = $method.Unattended -eq $true; MethodsResolved = $true
+            }
+        }
+        $Action.Methods = $methods
+        $Action.MethodsResolved = $true
+        $Action.Command = if ($methods.Count) { $methods[0].Command } else { '' }
+        $Action.Unattended = $methods.Count -gt 0 -and @($methods | Where-Object { -not $_.Unattended }).Count -eq 0
+        if (@($methods | Where-Object ExecutionMode -eq 'CurrentSession').Count) { $Action.ExecutionMode = 'CurrentSession' }
+    }
     $Action
 }
 
@@ -103,15 +143,15 @@ function Get-AvailableActions {
 
     $actions = @()
     foreach ($notInstalled in $results.NotInstalled | Where-Object { -not $RegistryOnly -and -not $ApprovalOnly }) {
-        $command = Get-InstallCommand -NotInstalledEntry $notInstalled
-        $suffix = if ([string]::IsNullOrWhiteSpace($command)) { ' (no install command for this platform)' } else { '' }
-        $actions += @{
+        $action = Resolve-ActionMetadata -Action @{
             Name = $notInstalled.Name
             ToolId = $notInstalled.ToolId
-            Label = "Install $($notInstalled.Name)$suffix"
             Type = 'install'
-            Command = $command
+            Command = (Get-InstallCommand -NotInstalledEntry $notInstalled)
         }
+        $suffix = if ([string]::IsNullOrWhiteSpace($action.Command)) { ' (no install command for this platform)' } else { '' }
+        $action.Label = "Install $($notInstalled.Name)$suffix"
+        $actions += $action
     }
 
     if (-not $SkipUpdate) {
@@ -139,6 +179,34 @@ function Invoke-ActionCommand {
         return Set-RegistryConfiguration -RegistryKey $Action.RegistryKey -EnvironmentConfig $script:RegistryEnvironment
     }
     $Action = Resolve-ActionMetadata -Action $Action
+    if ($Action.MethodsResolved -and $Action.Contains('Methods') -and -not $Action.Methods.Count) {
+        return @{ ExitCode = 1; Output = "No configured method for $($Action.Name) on $script:PlatformKey." }
+    }
+    if ($Action.Methods.Count) {
+        $messages = [System.Collections.Generic.List[string]]::new()
+        foreach ($method in $Action.Methods) {
+            if ($messages.Count) { Write-Host "  Retrying with: $($method.Command)" }
+            try { $execution = Invoke-ActionCommand -Action $method }
+            catch [System.Management.Automation.PipelineStoppedException], [System.OperationCanceledException] { throw }
+            catch {
+                $code = if ($_.Exception.NativeErrorCode -eq 1223) { 1223 } else { 1 }
+                $execution = @{ ExitCode = $code; Output = Get-DetailedErrorMessage $_ }
+            }
+            $code = if ($null -ne $execution.ExitCode) { [int]$execution.ExitCode } else { 1 }
+            # Show each result before retrying; keep the full output for diagnostics.
+            $outputText = @($execution.Output) -join "`n"
+            if ($outputText) {
+                $messages.Add($outputText)
+                Write-Host $outputText.TrimEnd()
+            }
+            if ($code -eq 0 -or $code -eq 1223) {
+                return @{ ExitCode = $code; Output = ($messages -join "`n"); Method = $method; VerifiedVersion = $execution.VerifiedVersion }
+            }
+            $messages.Add("Method failed with exit code $code.")
+            Write-Host "  Method failed with exit code $code."
+        }
+        return @{ ExitCode = $code; Output = ($messages -join "`n"); Method = $method }
+    }
     if ($Action.Executor -eq 'tool') {
         return Invoke-ToolEntryPoint -ToolId $Action.ToolId -EntryPoint $Action.EntryPoint -Arguments $Action.Arguments
     }
@@ -153,7 +221,7 @@ function Register-UpdateFailure {
 }
 
 function Complete-UpdateExecution {
-    # A skipped operation or a version that remains below the planned target is unsuccessful.
+    # A successful command may need a new terminal before its target can be verified.
     param(
         [Parameter(Mandatory)][object]$Action,
         [Parameter(Mandatory)][object]$Execution,
@@ -162,18 +230,30 @@ function Complete-UpdateExecution {
 
     $exitCode = if ($null -ne $Execution.ExitCode) { [int]$Execution.ExitCode } else { 1 }
     $outputText = @($Execution.Output) -join "`n"
-    if ($outputText) { Write-Host $outputText.TrimEnd() }
+    if ($outputText -and -not $Execution.Method) { Write-Host $outputText.TrimEnd() }
 
     if ($exitCode -eq 0 -and $Refresh -and $Action.Version) {
         $refreshed = Refresh-ToolVersion -ToolName $Action.Name
-        $installedVersion = if ($refreshed -and $results.Tools.ContainsKey($Action.Name)) { $results.Tools[$Action.Name].Installed } else { $null }
+        # A tool may verify a side-by-side installation that does not replace the original row.
+        $installedVersion = if ($Execution.VerifiedVersion) { $Execution.VerifiedVersion }
+            elseif ($refreshed -and $results.Tools.ContainsKey($Action.Name)) { $results.Tools[$Action.Name].Installed }
+            else { $null }
         if (-not $installedVersion -or (Test-UpdateAvailable -InstalledVersion $installedVersion -LatestVersion $Action.Version -ToolName $Action.Name)) {
             $found = if ($installedVersion) { $installedVersion } else { 'unknown' }
+            $config = Get-OwnedConfiguration -ToolId (Get-ResultToolId -Name $Action.Name)
+            if ($refreshed -and -not $Execution.VerifiedVersion -and $results.Tools.ContainsKey($Action.Name) -and
+                $config -and (Get-PlatformConfigurationValue -Configuration $config -Property 'UpdateMayRequireTerminalRestart') -eq $true) {
+                $results.Tools[$Action.Name].UpdateVerificationPending = $true
+                $results.UpdateFailed = @($results.UpdateFailed | Where-Object { $_ -ne $Action.Name })
+                Write-Warning "$($Action.Name) update command succeeded, but version $($Action.Version) is not yet verified (last detected: $found). Restart your terminal and rerun Tool Checker."
+                return $true
+            }
             $message = "Update verification failed for $($Action.Name). Expected at least $($Action.Version), but found $found."
             Write-Error $message
             Register-UpdateFailure -Name $Action.Name -Message $message
             return $false
         }
+        if ($results.Tools.ContainsKey($Action.Name)) { $results.Tools[$Action.Name].Remove('UpdateVerificationPending') }
         Write-Host "  Verified version: $installedVersion"
     } elseif ($exitCode -eq 0 -and $Refresh) {
         Refresh-ToolVersion -ToolName $Action.Name | Out-Null
@@ -185,7 +265,8 @@ function Complete-UpdateExecution {
         return $true
     }
 
-    $outcome = Get-ActionOutcome -Action $Action -ExitCode $exitCode -OutputText $outputText
+    $outcomeAction = if ($Execution.Method) { $Execution.Method } else { $Action }
+    $outcome = Get-ActionOutcome -Action $outcomeAction -ExitCode $exitCode -OutputText $outputText
     if ($outcome.Message) {
         $message = $outcome.Message
         if ($outcome.Status -eq 'Skipped') { Write-Warning $message } else { Write-Error $message }
@@ -236,7 +317,7 @@ function Complete-InstallExecution {
 
     $outputText = @($Execution.Output) -join "`n"
     $exitCode = if ($null -ne $Execution.ExitCode) { [int]$Execution.ExitCode } else { 1 }
-    if ($outputText) { Write-Host $outputText.TrimEnd() }
+    if ($outputText -and -not $Execution.Method) { Write-Host $outputText.TrimEnd() }
 
     $Action = Resolve-ActionMetadata -Action $Action
     $config = Get-OwnedConfiguration -ToolId $Action.ToolId
@@ -292,7 +373,8 @@ function Complete-InstallExecution {
         return $true
     }
 
-    $outcome = Get-ActionOutcome -Action $Action -ExitCode $exitCode -OutputText $outputText
+    $outcomeAction = if ($Execution.Method) { $Execution.Method } else { $Action }
+    $outcome = Get-ActionOutcome -Action $outcomeAction -ExitCode $exitCode -OutputText $outputText
     if ($outcome.NoApplicablePackage) {
         $message = "Install could not be verified for $($Action.Name). Command: $($Action.Command) | Exit code: $exitCode | The package manager reports no applicable package, but '$($config.Command)' is not available."
     } else {
@@ -509,6 +591,8 @@ function Invoke-ForceUpdates {
     Show-ResultsTable
     if ($results.UpdateFailed.Count -gt 0) {
         Write-Error "$($results.UpdateFailed.Count) update(s) failed or were skipped: $($results.UpdateFailed -join ', ')"
+    } elseif ($results.Tools.Values.UpdateVerificationPending -contains $true) {
+        Write-Host 'Update commands completed. Verification is pending in a new terminal.'
     } else {
         Write-Success "All updates were installed successfully."
     }
@@ -565,7 +649,7 @@ function Invoke-ParallelUpdates {
             $result = @($execution.Output)
             if ($execution.Error) { $result += $execution.Error }
             $outputText = if ($result.Count -gt 0) { ($result | Out-String) } else { "" }
-            Complete-UpdateExecution -Action $j.Update -Execution @{ Output = $outputText; ExitCode = $exitCode } -Refresh | Out-Null
+            Complete-UpdateExecution -Action $j.Update -Execution @{ Output = $outputText; ExitCode = $exitCode; Method = $execution.Method; VerifiedVersion = $execution.VerifiedVersion } -Refresh | Out-Null
         } else {
             $message = "Failed: $($j.Update.Name) | Job state: $state | Command: $($j.Update.Command)"
             Write-Error $message

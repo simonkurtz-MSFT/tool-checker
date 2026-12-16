@@ -104,6 +104,13 @@
     Invoke-ToolUpdate. Return @{ Output = '...'; ExitCode = 0 } from executors.
     Catalog Install/UpdateExecutor, EntryPoint, ExecutionMode, and OutcomePackageManager
     settings support Windows overrides. Explicit action values take precedence.
+    Optional InstallMethods and UpdateMethods provide up to five ordered methods.
+    A configured method list replaces the legacy action command; each matching
+    method declares its own executor and unattended safety. Failed methods can
+    have side effects, so configure retry-safe alternatives only.
+    Methods inherit planned Arguments and override them by key. Method commands
+    can use {command} to retain the planned command. Executors that independently
+    verify side-by-side installs may return VerifiedVersion with Output/ExitCode.
     InstallUnattended and UpdateUnattended (including Windows overrides) gate
     -Unattended actions and prioritize interactive bulk actions. Mark true only
     when input, agreements, sudo credentials, and elevation prompts are not needed.

@@ -146,9 +146,9 @@ Describe 'Update command resolution' {
     It 'uses the platform-specific uv update command' {
         $results.Tools['uv'] = @{ Installed = '0.8.0'; Latest = '0.9.0' }
         $expected = if ($IsWindows -or $env:OS -eq 'Windows_NT') {
-            'winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force'
+            'winget install --id astral-sh.uv -e --source winget --silent --disable-interactivity --force --version 0.9.0'
         } else {
-            $toolsConfig['uv'].UpdateCommand
+            'uv self update 0.9.0'
         }
 
         Get-UpdateCommand -ToolName 'uv' -Installed '0.8.0' -Latest '0.9.0' | Should -Be $expected

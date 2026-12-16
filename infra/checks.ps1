@@ -368,7 +368,7 @@ function Register-ReleasePlan {
             Write-Warning "  $ToolName has available updates$($Plan.SourceLabel): $InstalledVersion -> $latest$($Plan.AgeLabel)"
             if (-not $SkipUpdate) {
                 if ($config.ReleaseNotesUrl) { Write-Host "  Release notes: $($config.ReleaseNotesUrl)" }
-                Add-AvailableUpdate -Name $ToolName -Command $Plan.Command -Type $Plan.Type -Details "$InstalledVersion -> $latest" -Version $latest
+                Add-AvailableUpdate -Name $ToolName -Command $Plan.Command -Type $Plan.Type -Details "$InstalledVersion -> $latest" -Version $latest -Arguments ($Plan.Arguments ?? @{})
             }
         }
     } else { Write-Success "$ToolName is up to date$($Plan.CurrentLabel)" }

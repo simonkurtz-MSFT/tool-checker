@@ -75,6 +75,38 @@ Describe 'Configuration snapshots' {
         Set-Content -LiteralPath $fixtureEnv -Value ''
     }
 
+    It 'rejects more than five <Property> at runtime' -TestCases @(
+        @{ Property = 'InstallMethods' }, @{ Property = 'UpdateMethods' }
+    ) {
+        param($Property)
+        $catalog.tools.alpha[$Property] = @(1..6 | ForEach-Object { @{ Platforms = @('Windows (arm64)'); Command = "example $_" } })
+        $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
+        { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv } |
+            Should -Throw "*property '$Property' must contain one to five methods*"
+    }
+
+    It 'preserves method array order and rejects invalid method input at runtime' {
+        $catalog.tools.alpha.UpdateMethods = @(
+            @{ Platforms = @('Windows (arm64)'); Command = 'first' },
+            @{ Platforms = @('Windows (arm64)'); Command = 'second'; Unattended = $true }
+        )
+        $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
+        $snapshot = Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv
+        $snapshot.ToolsConfiguration['Alpha CLI'].UpdateMethods.Command -join ',' | Should -Be 'first,second'
+        $catalog.tools.alpha.UpdateMethods[1].Unattended = 'false'
+        $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
+        { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv } | Should -Throw '*invalid execution metadata*'
+    }
+
+    It 'rejects a method whose package manager is not declared for its platform' {
+        $catalog.tools.alpha.UpdateMethods = @(@{
+            Platforms = @('Linux (amd64)'); Command = 'synthetic update'; Executor = 'winget.ps1'
+        })
+        $catalog.tools.alpha.WindowsPackageManagerFiles = @('winget.ps1')
+        $catalog | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $fixtureCatalog
+        { Read-ToolCheckerConfiguration -ConfigPath $fixtureCatalog -EnvFile $fixtureEnv } | Should -Throw "*requires package manager 'winget.ps1' to be declared for Linux (amd64)*"
+    }
+
     It 'preserves operation hints without converting explicit false values' {
         $catalog.tools.alpha.InstallUnattended = $true
         $catalog.tools.alpha.WindowsInstallUnattended = $false
@@ -91,7 +123,8 @@ Describe 'Configuration snapshots' {
     It 'rejects non-boolean <Property> at runtime' -TestCases @(
         @{ Property = 'InstallUnattended' }, @{ Property = 'UpdateUnattended' },
         @{ Property = 'WindowsInstallUnattended' }, @{ Property = 'WindowsUpdateUnattended' },
-        @{ Property = 'InstallMayRequireTerminalRestart' }, @{ Property = 'WindowsInstallMayRequireTerminalRestart' }
+        @{ Property = 'InstallMayRequireTerminalRestart' }, @{ Property = 'WindowsInstallMayRequireTerminalRestart' },
+        @{ Property = 'UpdateMayRequireTerminalRestart' }, @{ Property = 'WindowsUpdateMayRequireTerminalRestart' }
     ) {
         param($Property)
         $catalog.tools.alpha[$Property] = 'false'
@@ -413,11 +446,11 @@ Describe 'Tool configuration' {
 
     It 'rejects a custom tool whose file does not define the checker and ignores a retired CustomFunction value' {
         $toolsConfig['Broken Custom Tool'] = @{
-            Id = 'uv'
+            Id = 'azure-bicep-cli'
             Enabled = $true
             CheckType = 'custom'
             CustomFunction = 'Get-Date'
-            ToolFile = 'uv.ps1'
+            ToolFile = 'azure-bicep-cli.ps1'
             UpdateType = 'direct'
             UpdateCommand = 'broken update'
         }

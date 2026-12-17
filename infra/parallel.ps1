@@ -52,22 +52,20 @@ function Merge-ParallelCheckResult {
 
 function Get-ParallelCheckProcessScript {
     {
-        param($fnBlock, $checkStr, $progress, $idx,
-            $toolsConfig, $SkipUpdate, $PlatformKey, $ReleaseCooldownDays, $ApiRequestTimeout,
-            $ColorReset, $ColorGreen, $ColorYellow, $ColorRed, $ColorCyan, $ColorBlue)
+        param([hashtable]$WorkerInput)
 
         $Global:__rs_outputLines = [System.Collections.Generic.List[string]]::new()
-        $Global:toolsConfig = $toolsConfig
-        $Global:SkipUpdate = $SkipUpdate
-        $Global:PlatformKey = $PlatformKey
-        $Global:ReleaseCooldownDays = $ReleaseCooldownDays
-        $Global:ApiRequestTimeout = $ApiRequestTimeout
-        $Global:ColorReset = $ColorReset
-        $Global:ColorGreen = $ColorGreen
-        $Global:ColorYellow = $ColorYellow
-        $Global:ColorRed = $ColorRed
-        $Global:ColorCyan = $ColorCyan
-        $Global:ColorBlue = $ColorBlue
+        $Global:toolsConfig = $WorkerInput.ToolsConfig
+        $Global:SkipUpdate = $WorkerInput.SkipUpdate
+        $Global:PlatformKey = $WorkerInput.PlatformKey
+        $Global:ReleaseCooldownDays = $WorkerInput.ReleaseCooldownDays
+        $Global:ApiRequestTimeout = $WorkerInput.ApiRequestTimeout
+        $Global:ColorReset = $WorkerInput.ColorReset
+        $Global:ColorGreen = $WorkerInput.ColorGreen
+        $Global:ColorYellow = $WorkerInput.ColorYellow
+        $Global:ColorRed = $WorkerInput.ColorRed
+        $Global:ColorCyan = $WorkerInput.ColorCyan
+        $Global:ColorBlue = $WorkerInput.ColorBlue
 
         # Capture host-only messages so concurrent checks cannot interleave console lines.
         $writeHostOverride = @'
@@ -87,17 +85,17 @@ $ColorRed = $Global:ColorRed
 $ColorCyan = $Global:ColorCyan
 $ColorBlue = $Global:ColorBlue
 '@
-        $combinedBlock = $writeHostOverride + "`n`n" + $fnBlock
+        $combinedBlock = $writeHostOverride + "`n`n" + $WorkerInput.Definitions
         . ([scriptblock]::Create($combinedBlock))
         $Global:results = New-ToolCheckResults
         $results = $Global:results
 
         # Check descriptors reserve $args[0] for the progress label, not tool arguments.
-        try { Invoke-Expression ($checkStr -replace '\$args\[0\]', "'$progress'") }
+        try { Invoke-Expression ($WorkerInput.CheckScript -replace '\$args\[0\]', "'$($WorkerInput.Progress)'") }
         catch { $Global:__rs_outputLines.Add("  `e[31m✗ Check error: $_`e[0m") }
 
         @{
-            Index                   = $idx
+            Index                   = $WorkerInput.Index
             Output                  = $Global:__rs_outputLines.ToArray()
             Tools                   = $Global:results.Tools
             ToolState              = $Global:results.ToolState
@@ -113,10 +111,7 @@ $ColorBlue = $Global:ColorBlue
 
 function Get-ParallelCheckWorkerScript {
     {
-        param($fnBlock, $checkStr, $progress, $idx,
-            $toolsConfig, $SkipUpdate, $PlatformKey, $ReleaseCooldownDays, $ApiRequestTimeout,
-            $ColorReset, $ColorGreen, $ColorYellow, $ColorRed, $ColorCyan, $ColorBlue,
-            $processScript)
+        param([hashtable]$WorkerInput)
 
         # Runspaces cannot interrupt blocking managed calls or reliably stop native descendants.
         # Keep the supervisor cancellable and give each check its own process tree.
@@ -127,21 +122,15 @@ function Get-ParallelCheckWorkerScript {
         $process = $null
         try {
             $null = [System.IO.Directory]::CreateDirectory($directory)
-            @{
-                Script = $processScript
-                Arguments = @($fnBlock, $checkStr, $progress, $idx,
-                    $toolsConfig, $SkipUpdate, $PlatformKey, $ReleaseCooldownDays, $ApiRequestTimeout,
-                    $ColorReset, $ColorGreen, $ColorYellow, $ColorRed, $ColorCyan, $ColorBlue)
-            } | Export-Clixml -LiteralPath $inputPath -Depth 100
+            $WorkerInput | Export-Clixml -LiteralPath $inputPath -Depth 100
             @'
 param($InputPath, $OutputPath)
 $inputData = Import-Clixml -LiteralPath $InputPath -ErrorAction Stop
-$worker = [scriptblock]::Create($inputData.Script)
-$workerArguments = $inputData.Arguments
-$workerOutput = @(& $worker @workerArguments 2>&1)
+$worker = [scriptblock]::Create($inputData.ProcessScript)
+$workerOutput = @(& $worker -WorkerInput $inputData 2>&1)
 $workerResults = @($workerOutput | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
 foreach ($workerError in $workerOutput | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] }) {
-    $workerResults[0].Errors += "Parallel check error (job $($workerArguments[3])): $workerError"
+    $workerResults[0].Errors += "Parallel check error (job $($inputData.Index)): $workerError"
 }
 $workerResults | Export-Clixml -LiteralPath $OutputPath -Depth 100 -ErrorAction Stop
 '@ | Set-Content -LiteralPath $scriptPath
@@ -197,17 +186,22 @@ function Invoke-ParallelChecks {
     $workers = [System.Collections.Generic.List[System.Management.Automation.PowerShell]]::new()
     $operationError = $null
 
-    # Snapshot resolved state as positional worker arguments; do not rerun bootstrap.
-    $snap_toolsConfig  = $toolsConfig
-    $snap_SkipUpdate   = $SkipUpdate
-    $snap_PlatformKey  = $script:PlatformKey
-    $snap_ReleaseCooldownDays = $script:ReleaseCooldownDays
-    $snap_ColorReset   = $ColorReset
-    $snap_ColorGreen   = $ColorGreen
-    $snap_ColorYellow  = $ColorYellow
-    $snap_ColorRed     = $ColorRed
-    $snap_ColorCyan    = $ColorCyan
-    $snap_ColorBlue    = $ColorBlue
+    # Snapshot resolved state once; each supervisor serializes its own check's input.
+    $sharedInput = @{
+        ProcessScript = (Get-ParallelCheckProcessScript).ToString()
+        Definitions = $fnBlock
+        ToolsConfig = $toolsConfig
+        SkipUpdate = $SkipUpdate
+        PlatformKey = $script:PlatformKey
+        ReleaseCooldownDays = $script:ReleaseCooldownDays
+        ApiRequestTimeout = $TimeoutSec
+        ColorReset = $ColorReset
+        ColorGreen = $ColorGreen
+        ColorYellow = $ColorYellow
+        ColorRed = $ColorRed
+        ColorCyan = $ColorCyan
+        ColorBlue = $ColorBlue
+    }
 
     $padWidth    = $Total.ToString().Length
     $descriptionWidth = ('Completed with errors: ').Length + ($Checks | ForEach-Object { $_.Name.Length } | Measure-Object -Maximum).Maximum
@@ -240,10 +234,7 @@ function Invoke-ParallelChecks {
         Write-Host ""
         $runningJobs = @()
         for ($i = 0; $i -lt $Checks.Count; $i++) {
-            $idx      = $i
             $toolName = $Checks[$i].Name
-            # Pass check as string so Invoke-Expression executes it in the runspace scope
-            $checkStr = $Checks[$i].Block.ToString()
             $progress = "{0,$padWidth}/{1}" -f ($i + 1), $Total
 
             $threadStatusLines[$i] = "  $ColorCyan⟳ [$progress] Running  : $toolName$ColorReset"
@@ -253,25 +244,14 @@ function Invoke-ParallelChecks {
             $workers.Add($ps)
             $ps.RunspacePool = $pool
 
-            [void]$ps.AddScript((Get-ParallelCheckWorkerScript))
-            [void]$ps.AddArgument($fnBlock)
-            [void]$ps.AddArgument($checkStr)
-            [void]$ps.AddArgument($progress)
-            [void]$ps.AddArgument($idx)
-            [void]$ps.AddArgument($snap_toolsConfig)
-            [void]$ps.AddArgument($snap_SkipUpdate)
-            [void]$ps.AddArgument($snap_PlatformKey)
-            [void]$ps.AddArgument($snap_ReleaseCooldownDays)
-            [void]$ps.AddArgument($TimeoutSec)
-            [void]$ps.AddArgument($snap_ColorReset)
-            [void]$ps.AddArgument($snap_ColorGreen)
-            [void]$ps.AddArgument($snap_ColorYellow)
-            [void]$ps.AddArgument($snap_ColorRed)
-            [void]$ps.AddArgument($snap_ColorCyan)
-            [void]$ps.AddArgument($snap_ColorBlue)
-            [void]$ps.AddArgument((Get-ParallelCheckProcessScript).ToString())
+            $workerInput = $sharedInput + @{
+                CheckScript = $Checks[$i].Block.ToString()
+                Progress = $progress
+                Index = $i
+            }
+            [void]$ps.AddScript((Get-ParallelCheckWorkerScript)).AddParameter('WorkerInput', $workerInput)
 
-            $runningJobs += @{ PS = $ps; Handle = $ps.BeginInvoke(); Index = $idx; StartTime = [System.Diagnostics.Stopwatch]::StartNew(); Name = $toolName }
+            $runningJobs += @{ PS = $ps; Handle = $ps.BeginInvoke(); Index = $i; StartTime = [System.Diagnostics.Stopwatch]::StartNew(); Name = $toolName }
         }
 
         while ($runningJobs.Count -gt 0) {

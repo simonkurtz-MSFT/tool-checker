@@ -374,7 +374,9 @@ isolated processes, never real installs or updates.
 Check-worker resources must be tracked as soon as they are created, before setup
 or invocation can fail. Keep pool opening, worker startup, and result collection
 inside guaranteed cleanup. Each runspace supervises an isolated PowerShell check
-process using serialized input and results. Keep the supervisor cancellable; on
+process using serialized input and results. Pass each check's named input
+hashtable through the supervisor unchanged; read fields by name in the child
+process rather than rebuilding positional argument lists. Keep the supervisor cancellable; on
 timeout, terminate only its owned process tree before disposing it and removing
 its temporary files. Do not execute checks directly in supervisor runspaces:
 blocking managed calls and native descendants can prevent `PowerShell.Stop()`

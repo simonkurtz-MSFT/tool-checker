@@ -39,15 +39,15 @@ Describe 'Parallel check resource cleanup' {
                     }
                     if ($failureStage -in @('startup', 'timeout')) {
                         return {
-                            param($definitions, $check, $progress, $index, $configuration)
-                            $configuration.WorkerStarted.Set()
+                            param($WorkerInput)
+                            $WorkerInput.ToolsConfig.WorkerStarted.Set()
                             Wait-Event -Timeout 30 | Out-Null
                         }
                     }
                     if ($failureStage -eq 'success') {
                         return {
-                            param($definitions)
-                            . ([scriptblock]::Create($definitions))
+                            param($WorkerInput)
+                            . ([scriptblock]::Create($WorkerInput.Definitions))
                             New-ToolCheckResults
                         }
                     }
@@ -308,18 +308,22 @@ Describe 'Parallel check orchestration' {
         $results.Tools = @{}
         $results.Errors = @()
 
-        Invoke-ParallelChecks -Total 1 -TimeoutSec 5 -Checks @(
+        Invoke-ParallelChecks -Total 2 -TimeoutSec 5 -Checks @(
+            @{ Name = 'First CLI'; Block = { $results.Tools['First CLI'] = @{ Progress = $args[0] } } }
             @{
                 Name = 'Error CLI'
                 Block = {
                     Microsoft.PowerShell.Utility\Write-Error 'Synthetic worker error' -ErrorAction Continue
-                    $results.Tools['Error CLI'] = @{ Installed = '1.0.0'; Latest = '' }
+                    $results.Tools['Error CLI'] = @{ Installed = '1.0.0'; Progress = $args[0]; Timeout = $script:ApiRequestTimeout }
                 }
             }
         )
 
         $results.Tools['Error CLI'].Installed | Should -Be '1.0.0'
         $results.Errors.Count | Should -Be 1
-        $results.Errors[0] | Should -Match 'Parallel check error \(job 0\): Synthetic worker error'
+        $results.Tools['First CLI'].Progress | Should -Be '1/2'
+        $results.Tools['Error CLI'].Progress | Should -Be '2/2'
+        $results.Tools['Error CLI'].Timeout | Should -Be 5
+        $results.Errors[0] | Should -Match 'Parallel check error \(job 1\): Synthetic worker error'
     }
 }

@@ -145,7 +145,7 @@ To change the selection later, edit `TOOL_CHECKER_TOOLS` in the environment file
 | Option | Description |
 | --- | --- |
 | `-SkipUpdate` | Check which tools are installed without querying for or applying updates. Alias: `-CheckOnly`. Missing tools can still appear in the action menu; exit without selecting an install for a read-only inventory. |
-| `-Force` | Apply every actionable update without prompting. Updates run in parallel. This does not automatically install missing tools. |
+| `-Force` | Apply every actionable update without prompting. Updates run in parallel unless an installer requires the current session. If a launch or refresh fails, Tool Checker waits for updates already running and collects their results before returning the error. This does not automatically install missing tools. |
 | `-Unattended` | Run unattended-safe installs and updates sequentially, once each, without menus. Report skipped actions; pause after failures only in an interactive terminal. Requires an existing environment file; cannot combine with `-Force` or `-SkipUpdate`. |
 | `-Timeout <seconds>` | Set the maximum time for each individual check. The default is 60 seconds. |
 | `-CooldownDays <days>` | Override the catalog's npm release cooldown for this run. Nonnegative integer; `0` removes the age delay. |

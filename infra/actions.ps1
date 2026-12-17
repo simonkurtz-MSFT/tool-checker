@@ -603,61 +603,79 @@ function Invoke-ParallelUpdates {
     param([array]$Updates)
     if ($Updates.Count -eq 0) { return }
 
-    $jobs = @()
+    $worker = {
+        param($action, $definitions, $configuration, $packageManagerDefinitions, $toolDefinitions)
+        try {
+            $toolsConfig = $configuration
+            $script:PackageManagerDefinitions = $packageManagerDefinitions
+            $script:ToolDefinitions = $toolDefinitions
+            . ([scriptblock]::Create($definitions))
+            $results = New-ToolCheckResults
+            Invoke-ActionCommand -Action $action
+        } catch {
+            [PSCustomObject]@{
+                Output = @()
+                ExitCode = 1
+                Error = "$_ | Exception: $($_.Exception.GetType().FullName)"
+            }
+        }
+    }
+    $jobs = [System.Collections.Generic.List[object]]::new()
     $workerDefinitions = $null
-    foreach ($u in $Updates) {
-        $u = Resolve-ActionMetadata -Action $u
-        Write-Host "Starting $($u.Name): $($u.Command)"
-        # Some installers must remain in this process; both modes share completion logic.
-        if ($u.ExecutionMode -eq 'CurrentSession') {
-            $execution = Invoke-ActionCommand -Action $u
-            Complete-UpdateExecution -Action $u -Execution $execution -Refresh | Out-Null
-            Write-Host ''
-            continue
-        }
+    $completionError = $null
+    $cleanupError = $null
+    try {
+        foreach ($u in $Updates) {
+            $u = Resolve-ActionMetadata -Action $u
+            Write-Host "Starting $($u.Name): $($u.Command)"
+            # Some installers must remain in this process; both modes share completion logic.
+            if ($u.ExecutionMode -eq 'CurrentSession') {
+                $execution = Invoke-ActionCommand -Action $u
+                Complete-UpdateExecution -Action $u -Execution $execution -Refresh | Out-Null
+                Write-Host ''
+                continue
+            }
 
-        if (-not $workerDefinitions) { $workerDefinitions = Get-ActionWorkerDefinitions }
-        $jobs += @{
-            Job = Start-Job -ScriptBlock {
-                param($action, $definitions, $configuration, $packageManagerDefinitions, $toolDefinitions)
-                try {
-                    $toolsConfig = $configuration
-                    $script:PackageManagerDefinitions = $packageManagerDefinitions
-                    $script:ToolDefinitions = $toolDefinitions
-                    . ([scriptblock]::Create($definitions))
-                    $results = New-ToolCheckResults
-                    Invoke-ActionCommand -Action $action
-                } catch {
-                    [PSCustomObject]@{
-                        Output = @()
-                        ExitCode = 1
-                        Error = "$_ | Exception: $($_.Exception.GetType().FullName)"
-                    }
+            if (-not $workerDefinitions) { $workerDefinitions = Get-ActionWorkerDefinitions }
+            $job = Start-Job -ScriptBlock $worker -ErrorAction Stop -ArgumentList $u, $workerDefinitions, $toolsConfig, $script:PackageManagerDefinitions, $script:ToolDefinitions
+            $jobs.Add(@{ Job = $job; Update = $u })
+        }
+        Write-Host "`nWaiting for all updates to complete...`n"
+    } finally {
+        # Drain owned jobs even after a launch failure. Never stop an active installer.
+        foreach ($j in $jobs) {
+            try {
+                $execution = Receive-Job -Job $j.Job -Wait -ErrorAction Stop
+                $state = $j.Job.State
+                if ($state -eq 'Completed') {
+                    $exitCode = if ($null -ne $execution.ExitCode) { [int]$execution.ExitCode } else { 1 }
+                    $result = @($execution.Output)
+                    if ($execution.Error) { $result += $execution.Error }
+                    $outputText = if ($result.Count -gt 0) { ($result | Out-String) } else { '' }
+                    Complete-UpdateExecution -Action $j.Update -Execution @{ Output = $outputText; ExitCode = $exitCode; Method = $execution.Method; VerifiedVersion = $execution.VerifiedVersion } -Refresh | Out-Null
+                } else {
+                    $message = "Failed: $($j.Update.Name) | Job state: $state | Command: $($j.Update.Command)"
+                    Write-Error $message
+                    Register-UpdateFailure -Name $j.Update.Name -Message $message
                 }
-            } -ArgumentList $u, $workerDefinitions, $toolsConfig, $script:PackageManagerDefinitions, $script:ToolDefinitions
-            Update = $u
+                Write-Host ''
+            } catch {
+                $completionError ??= $_
+                Register-UpdateFailure -Name $j.Update.Name -Message "Failed to complete $($j.Update.Name): $_"
+            } finally {
+                try {
+                    # Receive-Job can throw before the worker exits.
+                    $null = Wait-Job -Job $j.Job -ErrorAction Stop
+                    Remove-Job -Job $j.Job -ErrorAction Stop
+                } catch {
+                    $cleanupError ??= $_
+                    $results.Errors += "Failed to clean up update job for $($j.Update.Name): $_"
+                }
+            }
         }
     }
-    Write-Host "`nWaiting for all updates to complete...`n"
-
-    foreach ($j in $jobs) {
-        $execution = Receive-Job -Job $j.Job -Wait
-        $state = $j.Job.State
-        $result = @()
-        if ($state -eq "Completed") {
-            $exitCode = if ($null -ne $execution.ExitCode) { [int]$execution.ExitCode } else { 1 }
-            $result = @($execution.Output)
-            if ($execution.Error) { $result += $execution.Error }
-            $outputText = if ($result.Count -gt 0) { ($result | Out-String) } else { "" }
-            Complete-UpdateExecution -Action $j.Update -Execution @{ Output = $outputText; ExitCode = $exitCode; Method = $execution.Method; VerifiedVersion = $execution.VerifiedVersion } -Refresh | Out-Null
-        } else {
-            $message = "Failed: $($j.Update.Name) | Job state: $state | Command: $($j.Update.Command)"
-            Write-Error $message
-            Register-UpdateFailure -Name $j.Update.Name -Message $message
-            if ($result) { $result | ForEach-Object { Write-Host "  $_" } }
-        }
-        Remove-Job -Job $j.Job; Write-Host ""
-    }
+    if ($completionError) { throw $completionError }
+    if ($cleanupError) { throw $cleanupError }
     Write-Host "All parallel updates finished.`n"
 }
 

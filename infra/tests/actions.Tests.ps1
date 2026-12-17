@@ -1046,6 +1046,58 @@ Describe 'Action execution' {
         Should -Invoke -CommandName Write-Host -Times 1 -Scope It -ParameterFilter { $Object -eq "Starting Synthetic CLI: Write-Output 'job completed'" }
     }
 
+    It 'collects earlier jobs on launch failure without touching unrelated jobs' {
+        $updates = @(
+            @{ Name = 'First'; Command = "Start-Sleep -Milliseconds 200; Write-Output 'finished'"; Type = 'direct' }
+            @{ Name = 'Second'; Command = 'Write-Output 2'; Type = 'direct' }
+        )
+        $unrelated = Start-Job { 'unrelated' }
+        $script:startedJob = $null
+        try {
+            Mock Start-Job {
+                if ($script:startedJob) { throw 'launch failed' }
+                $script:startedJob = & (Get-Command Start-Job -CommandType Cmdlet) -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList
+                $script:startedJob
+            }
+            Mock Complete-UpdateExecution { $true }
+
+            { Invoke-ParallelUpdates -Updates $updates } | Should -Throw '*launch failed*'
+
+            Should -Invoke Complete-UpdateExecution -Times 1 -Exactly -ParameterFilter {
+                $Action.Name -eq 'First' -and $Execution.Output -match 'finished' -and $Execution.ExitCode -eq 0
+            }
+            (Get-Job).InstanceId | Should -Not -Contain $script:startedJob.InstanceId
+            Receive-Job -Job $unrelated -Wait | Should -Be 'unrelated'
+        } finally {
+            Get-Job | Where-Object { $_ -in @($script:startedJob, $unrelated) } | Wait-Job | Remove-Job
+        }
+    }
+
+    It 'preserves a refresh error and finishes later jobs even if removal also fails' {
+        $updates = @(
+            @{ Name = 'First'; Command = 'Write-Output 1'; Type = 'direct' }
+            @{ Name = 'Second'; Command = 'Write-Output 2'; Type = 'direct' }
+        )
+        $script:ownedJobs = @()
+        Mock Start-Job {
+            $job = & (Get-Command Start-Job -CommandType Cmdlet) -ScriptBlock $ScriptBlock -ArgumentList $ArgumentList
+            $script:ownedJobs += $job
+            $job
+        }
+        Mock Refresh-ToolVersion { if ($ToolName -eq 'First') { throw 'refresh failed' } }
+        Mock Remove-Job { throw 'removal failed' } -ParameterFilter { $Job[0] -eq $script:ownedJobs[0] }
+        try {
+            { Invoke-ParallelUpdates -Updates $updates } | Should -Throw '*refresh failed*'
+
+            Should -Invoke Refresh-ToolVersion -Times 1 -Exactly -ParameterFilter { $ToolName -eq 'Second' }
+            $results.UpdateFailed | Should -Contain 'First'
+            ($results.Errors -join "`n") | Should -Match 'removal failed'
+            (Get-Job).InstanceId | Should -Not -Contain $script:ownedJobs[1].InstanceId
+        } finally {
+            Get-Job | Where-Object { $_ -in $script:ownedJobs } | Wait-Job | & (Get-Command Remove-Job -CommandType Cmdlet)
+        }
+    }
+
     It 'records a nonzero background update command as failed' {
         $update = @{ Name = 'Broken CLI'; Command = 'cmd /c exit 7'; Type = 'direct' }
 

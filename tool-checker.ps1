@@ -37,7 +37,7 @@ param(
     [switch]$Version
 )
 
-$script:ToolCheckerVersion = '2.12.1'
+$script:ToolCheckerVersion = '2.13.0'
 $script:ApiRequestTimeout = $Timeout
 $script:IsDotSourced = $MyInvocation.InvocationName -eq '.'
 if ($Version) {

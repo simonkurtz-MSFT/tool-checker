@@ -3,6 +3,135 @@
 BeforeAll {
     $scriptPath = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tool-checker.ps1'
     . $scriptPath -EnvFile (Join-Path ([System.IO.Path]::GetTempPath()) "checks-tests-$([guid]::NewGuid()).env")
+
+    function New-TestApiError {
+        param([int]$Status, [string]$Body, [string]$RetryAfter)
+        $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]$Status)
+        if ($RetryAfter) { [void]$response.Headers.TryAddWithoutValidation('Retry-After', $RetryAfter) }
+        $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new('HTTP failure', $response)
+        $record = [System.Management.Automation.ErrorRecord]::new($exception, 'HttpFailure', 'InvalidOperation', $null)
+        $record.ErrorDetails = [System.Management.Automation.ErrorDetails]::new($Body)
+        $record
+    }
+}
+
+Describe 'API request handling' {
+    BeforeEach {
+        $results.Errors = @()
+        $script:CheckDeadlineUtc = $null
+        $script:requestCount = 0
+        Mock Start-Sleep {}
+    }
+
+    It 'reports a JSON error message and documentation link without dumping the payload' {
+        $script:apiError = New-TestApiError 403 '{"message":"Rate limit exceeded","documentation_url":"https://docs.example.test/limits"}' ''
+        Mock Invoke-RestMethod { throw $script:apiError }
+
+        $response = Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 10
+
+        $response | Should -BeNullOrEmpty
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Be 'API request failed for https://api.example.test/releases (HTTP 403): Rate limit exceeded https://docs.example.test/limits'
+        Should -Invoke Invoke-RestMethod -Times 1
+        Should -Invoke Start-Sleep -Times 0
+    }
+
+    It 'retries a throttled request once after the specified seconds and a buffer' {
+        $script:apiError = New-TestApiError 429 '{"message":"Rate limit exceeded"}' '2'
+        Mock Invoke-RestMethod {
+            $script:requestCount++
+            if ($script:requestCount -eq 1) { throw $script:apiError }
+            [pscustomobject]@{ tag_name = 'v1.2.3' }
+        }
+
+        $response = Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20
+
+        $response.tag_name | Should -Be 'v1.2.3'
+        $results.Errors.Count | Should -Be 0
+        Should -Invoke Invoke-RestMethod -Times 2
+        Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -eq 3 }
+    }
+
+    It 'accepts an HTTP-date retry header and adds the one-second buffer' {
+        $script:apiError = New-TestApiError 403 '{"message":"Rate limit exceeded"}' ([DateTimeOffset]::UtcNow.AddMinutes(-1).ToString('r'))
+        Mock Invoke-RestMethod {
+            $script:requestCount++
+            if ($script:requestCount -eq 1) { throw $script:apiError }
+            'recovered'
+        }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -Be 'recovered'
+        Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -eq 1 }
+    }
+
+    It 'waits until a future HTTP-date plus the buffer' {
+        $script:apiError = New-TestApiError 429 '{"message":"Rate limit exceeded"}' ([DateTimeOffset]::UtcNow.AddSeconds(5).ToString('r'))
+        Mock Invoke-RestMethod {
+            $script:requestCount++
+            if ($script:requestCount -eq 1) { throw $script:apiError }
+            'recovered'
+        }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -Be 'recovered'
+        Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -ge 5 -and $Seconds -le 6 }
+    }
+
+    It 'reports the final error after the single retry fails' {
+        $script:apiError = New-TestApiError 429 '{"message":"Still throttled"}' '0'
+        Mock Invoke-RestMethod { throw $script:apiError }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -BeNullOrEmpty
+
+        $results.Errors.Count | Should -Be 1
+        $results.Errors[0] | Should -Match 'Still throttled'
+        Should -Invoke Invoke-RestMethod -Times 2
+        Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -eq 1 }
+    }
+
+    It 'reports when the worker deadline does not allow the retry' {
+        $script:CheckDeadlineUtc = [DateTimeOffset]::UtcNow.AddSeconds(3)
+        $script:apiError = New-TestApiError 403 '{"message":"Rate limit exceeded"}' '5'
+        Mock Invoke-RestMethod { throw $script:apiError }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -BeNullOrEmpty
+
+        $results.Errors[0] | Should -Match 'Rate limit exceeded.*Retry after 6 seconds exceeds the remaining check timeout'
+        Should -Invoke Invoke-RestMethod -Times 1
+        Should -Invoke Start-Sleep -Times 0
+    }
+
+    It 'does not retry a malformed retry header' {
+        $script:apiError = New-TestApiError 429 '{"message":"Request failed"}' 'not-a-delay'
+        Mock Invoke-RestMethod { throw $script:apiError }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -BeNullOrEmpty
+
+        $results.Errors[0] | Should -Match 'Request failed'
+        Should -Invoke Invoke-RestMethod -Times 1
+        Should -Invoke Start-Sleep -Times 0
+    }
+
+    It 'honors a retry header on a service-unavailable response' {
+        $script:apiError = New-TestApiError 503 '{"message":"Temporarily unavailable"}' '0'
+        Mock Invoke-RestMethod {
+            $script:requestCount++
+            if ($script:requestCount -eq 1) { throw $script:apiError }
+            'recovered'
+        }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -Be 'recovered'
+        Should -Invoke Invoke-RestMethod -Times 2
+        Should -Invoke Start-Sleep -Times 1 -ParameterFilter { $Seconds -eq 1 }
+    }
+
+    It 'preserves diagnostic details for non-JSON failures' {
+        Mock Invoke-RestMethod { throw 'Synthetic network failure' }
+
+        Invoke-SafeApiRequest -Uri 'https://api.example.test/releases' -Timeout 20 | Should -BeNullOrEmpty
+
+        $results.Errors[0] | Should -Match 'Synthetic network failure'
+        Should -Invoke Invoke-RestMethod -Times 1
+    }
 }
 
 Describe 'Latest version acceptance' {

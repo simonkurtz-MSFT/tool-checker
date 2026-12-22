@@ -60,6 +60,7 @@ function Get-ParallelCheckProcessScript {
         $Global:PlatformKey = $WorkerInput.PlatformKey
         $Global:ReleaseCooldownDays = $WorkerInput.ReleaseCooldownDays
         $Global:ApiRequestTimeout = $WorkerInput.ApiRequestTimeout
+        $Global:CheckDeadlineUtc = [DateTimeOffset]::new([long]$WorkerInput.CheckDeadlineUtcTicks, [TimeSpan]::Zero)
         $Global:ColorReset = $WorkerInput.ColorReset
         $Global:ColorGreen = $WorkerInput.ColorGreen
         $Global:ColorYellow = $WorkerInput.ColorYellow
@@ -75,6 +76,7 @@ function Write-Host {
 $script:PlatformKey = $Global:PlatformKey
 $script:ReleaseCooldownDays = $Global:ReleaseCooldownDays
 $script:ApiRequestTimeout = $Global:ApiRequestTimeout
+$script:CheckDeadlineUtc = $Global:CheckDeadlineUtc
 $results = $Global:results
 $toolsConfig = $Global:toolsConfig
 $SkipUpdate = $Global:SkipUpdate
@@ -248,6 +250,7 @@ function Invoke-ParallelChecks {
                 CheckScript = $Checks[$i].Block.ToString()
                 Progress = $progress
                 Index = $i
+                CheckDeadlineUtcTicks = [DateTimeOffset]::UtcNow.AddSeconds($TimeoutSec).Ticks
             }
             [void]$ps.AddScript((Get-ParallelCheckWorkerScript)).AddParameter('WorkerInput', $workerInput)
 

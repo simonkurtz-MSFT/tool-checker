@@ -35,13 +35,57 @@ function Set-LatestToolVersion {
 
 function Invoke-SafeApiRequest {
     param([string]$Uri, [int]$Timeout = $script:ApiRequestTimeout)
-    try   { Invoke-RestMethod -Uri $Uri -TimeoutSec $Timeout -ErrorAction Stop }
-    catch {
-        $details = Get-DetailedErrorMessage $_
-        $message = "API request failed for $Uri. $details"
-        Write-Error "  $message"
-        $results.Errors += $message
-        $null
+
+    $deadline = [DateTimeOffset]::UtcNow.AddSeconds($Timeout)
+    if ($script:CheckDeadlineUtc -and $script:CheckDeadlineUtc -lt $deadline) {
+        $deadline = $script:CheckDeadlineUtc
+    }
+    $retried = $false
+    $requestTimeout = $Timeout
+    while ($true) {
+        try { return (Invoke-RestMethod -Uri $Uri -TimeoutSec $requestTimeout -ErrorAction Stop) }
+        catch {
+            $failure = $_
+            $response = $failure.Exception.Response
+            $status = if ($response -is [System.Net.Http.HttpResponseMessage]) { [int]$response.StatusCode } else { $null }
+            $retryAfter = if ($response -is [System.Net.Http.HttpResponseMessage]) { $response.Headers.RetryAfter } else { $null }
+            $retryNote = ''
+            if (-not $retried -and $retryAfter) {
+                $delay = if ($null -ne $retryAfter.Delta) {
+                    [Math]::Ceiling($retryAfter.Delta.TotalSeconds) + 1
+                } elseif ($null -ne $retryAfter.Date) {
+                    [Math]::Max(0, [Math]::Ceiling(($retryAfter.Date - [DateTimeOffset]::UtcNow).TotalSeconds)) + 1
+                } else { $null }
+                if ($null -ne $delay -and $delay -ge 1) {
+                    if ($delay + 1 -lt ($deadline - [DateTimeOffset]::UtcNow).TotalSeconds) {
+                        Write-Warning "  API request for $Uri requested a retry; retrying in $delay seconds."
+                        Start-Sleep -Seconds ([int]$delay)
+                        $retried = $true
+                        $requestTimeout = [Math]::Max(1, [Math]::Floor(($deadline - [DateTimeOffset]::UtcNow).TotalSeconds - 1))
+                        continue
+                    }
+                    $retryNote = " Retry after $delay seconds exceeds the remaining check timeout; request was not retried."
+                }
+            }
+
+            $details = $null
+            if ($failure.ErrorDetails.Message) {
+                try { $body = $failure.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop }
+                catch { $body = $null }
+                if ($body.message -is [string] -and -not [string]::IsNullOrWhiteSpace($body.message)) {
+                    $details = $body.message.Trim()
+                    if ($body.documentation_url -is [string] -and -not [string]::IsNullOrWhiteSpace($body.documentation_url)) {
+                        $details += " $($body.documentation_url.Trim())"
+                    }
+                }
+            }
+            if (-not $details) { $details = Get-DetailedErrorMessage $failure }
+            $statusText = if ($status) { " (HTTP $status)" } else { '' }
+            $message = "API request failed for $Uri${statusText}: $details$retryNote"
+            Write-Error "  $message"
+            $results.Errors += $message
+            return $null
+        }
     }
 }
 

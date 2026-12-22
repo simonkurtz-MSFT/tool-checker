@@ -117,6 +117,34 @@ Describe 'Generic architecture contracts' {
         $results.AvailableUpdates[0].Unattended | Should -Be $true
     }
 
+    It 'retries a throttled API request inside a real check worker' {
+        $checks = @(@{
+            Name = 'Retry probe'
+            Block = {
+                function Invoke-RestMethod {
+                    $script:attempts++
+                    if ($script:attempts -eq 1) {
+                        $response = [System.Net.Http.HttpResponseMessage]::new([System.Net.HttpStatusCode]::TooManyRequests)
+                        [void]$response.Headers.TryAddWithoutValidation('Retry-After', '0')
+                        $exception = [Microsoft.PowerShell.Commands.HttpResponseException]::new('Throttled', $response)
+                        $record = [System.Management.Automation.ErrorRecord]::new($exception, 'HttpFailure', 'InvalidOperation', $null)
+                        $record.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"message":"Rate limit exceeded"}')
+                        throw $record
+                    }
+                    return 'recovered'
+                }
+                $script:attempts = 0
+                $latest = Invoke-SafeApiRequest -Uri 'https://api.example.test/releases'
+                $results.Tools['Retry probe'] = @{ Installed = '1.0.0'; Latest = $latest }
+            }
+        })
+
+        Invoke-ParallelChecks -Checks $checks -Total 1 -TimeoutSec 10
+
+        $results.Tools['Retry probe'].Latest | Should -Be 'recovered'
+        $results.Errors.Count | Should -Be 0
+    }
+
     It 'does not flatten compound commands in the WinGet executor' {
         . (Join-Path (Split-Path $scriptPath) 'infra/PackageManagers/winget.ps1')
         $message = try { Invoke-WingetCommand 'winget install Example; Write-Output unexpected' } catch { $_.Exception.Message }
